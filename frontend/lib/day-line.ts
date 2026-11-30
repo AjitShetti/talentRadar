@@ -55,6 +55,32 @@ export function marksFromCards(cards: BriefingCard[], nowMs: number): DayMark[] 
   return marks.sort((a, b) => a.at - b.at)
 }
 
+/** At this load or more the day is as heavy as the ground shows. */
+export const MAX_LOAD = 6
+
+/**
+ * How many things the briefing says need you today, capped at MAX_LOAD.
+ * An interview counts only on its IST day, a cancelled event not at all, and
+ * a follow-up card counts each follow-up due (one when it cannot say).
+ */
+export function loadFromCards(cards: BriefingCard[], nowMs: number): number {
+  let load = 0
+  for (const card of cards) {
+    if (card.kind === 'scheduled_interview') {
+      const ms = Date.parse(text(card.meta.scheduled_at))
+      if (!Number.isNaN(ms) && istDay(ms) === istDay(nowMs)) load += 1
+    } else if (card.kind === 'event_today') {
+      if (text(card.meta.status) !== 'cancelled' && card.tone !== 'warning') load += 1
+    } else if (card.kind === 'outreach_followup') {
+      const count = card.meta.count
+      load += typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.floor(count) : 1
+    } else if (card.kind === 'practice_deadline' || card.kind === 'practice_today' || card.kind === 'outreach_pack') {
+      load += 1
+    }
+  }
+  return Math.min(load, MAX_LOAD)
+}
+
 /** The next thing today, or null when nothing is left. A routine block already ticked off is not next. */
 export const nextMark = (marks: DayMark[], now: number) => marks.find(mark => mark.at > now && !mark.done) ?? null
 
@@ -112,9 +138,9 @@ export function applicationNotes(cards: BriefingCard[], nowMs: number): Map<stri
 
 /* ── the store: one briefing read shared by the line and whatever page is under it ── */
 
-type Snapshot = { owner: string | null; at: number; marks: DayMark[]; notes: Map<string, string> }
+type Snapshot = { owner: string | null; at: number; marks: DayMark[]; notes: Map<string, string>; load: number | null }
 
-const EMPTY: Snapshot = { owner: null, at: 0, marks: [], notes: new Map() }
+const EMPTY: Snapshot = { owner: null, at: 0, marks: [], notes: new Map(), load: null }
 /** The briefing is deterministic and cheap, but a route change should not ask for it again. */
 const FRESH_MS = 5 * 60_000
 
@@ -137,7 +163,7 @@ export function publishBriefing(briefing: Briefing, owner: string | null) {
   // A page left open past midnight may hand back the briefing it read yesterday.
   const read = Date.parse(briefing.generated_at)
   if (!Number.isNaN(read) && istDay(read) !== istDay(now)) return
-  snapshot = { owner, at: now, marks: marksFromCards(briefing.cards, now), notes: applicationNotes(briefing.cards, now) }
+  snapshot = { owner, at: now, marks: marksFromCards(briefing.cards, now), notes: applicationNotes(briefing.cards, now), load: loadFromCards(briefing.cards, now) }
   notify()
 }
 

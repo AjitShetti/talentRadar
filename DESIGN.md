@@ -35,8 +35,9 @@ References captured 2026-11-30 at 1440×900 and at 375×812 (dark scheme request
     - Nothing scrolls sideways except a chip rail.
 
     *(Every reference does this.)*
-11. **Motion marks "now", not decoration.** A live dot pulses. A number changes with a count. A new row slides in. Nothing loops in idle. *(Wellfound's "Interview booked · just now", Luma's LIVE)*
+11. **Motion marks "now", not decoration.** A live dot pulses. A number changes with a count. A new row slides in. Nothing loops in idle, except the ground's slow drift (rule 13), the one ambient motion, which holds still for reduced motion. *(Wellfound's "Interview booked · just now", Luma's LIVE)*
 12. **Words are short.** Labels are one word. Meta is compressed: "3h ago", "Free", "Online". A button says what it does.
+13. **The ground is plain except for the dot matrix** (`components/DotGround.tsx`). Azure and salmon dots, never a mix, thicken and warm with today's load from the briefing. No dot is ever behind a word, a button, the nav or the day line. Without a load the ground is plain.
 
 ## Components
 
@@ -176,4 +177,4 @@ Build a page from `frontend/components/ui` and `frontend/components/magicui`. In
 - Promo banners, logo walls, floating proof chips and cookie walls: every reference has at least one, and none of them help someone do the job.
 - Icon-led menus (NeetCode, Unstop). TalentRadar has no icon library; a control says what it does in a word.
 - Display serifs and italic accent words (Paraform, YC, Wellfound). They are marketing voice, and the app uses one sans.
-- Tinted grounds (Levels.fyi's blue-grey, YC's cream). Colour stays out of the ground.
+- Tinted grounds (Levels.fyi's blue-grey, YC's cream). Colour stays out of the ground, except the dot matrix of rule 13.

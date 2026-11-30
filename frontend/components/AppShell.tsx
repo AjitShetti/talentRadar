@@ -4,6 +4,7 @@ import Link from 'next/link'
 import AccountTrigger from '@/components/AccountTrigger'
 import BrandLockup from '@/components/BrandLockup'
 import DayLine from '@/components/DayLine'
+import DotGround from '@/components/DotGround'
 import PagesButton from '@/components/PagesButton'
 import Tour from '@/components/Tour'
 import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger, navigationMenuTriggerStyle } from '@/components/ui/navigation-menu'
@@ -30,7 +31,13 @@ const loadAccountMenu = () => import('@/components/AccountMenu')
  * NavigationMenu (the groups open on hover and on click); below it they are one
  * `Menu` button that opens a Sheet listing every page, grouped the same way.
  */
-export default function AppShell({ children, narrow = false, bleed = false }: { children: React.ReactNode; narrow?: boolean; bleed?: boolean }) {
+export default function AppShell({ children, narrow = false, bleed = false, groundLoad }: {
+  children: React.ReactNode
+  narrow?: boolean
+  bleed?: boolean
+  /** Draws the ground at this load instead of today's: the /dev/ground bench only. */
+  groundLoad?: number
+}) {
   const path = usePathname()
   const current = activeHref(path)
 
@@ -73,6 +80,8 @@ export default function AppShell({ children, narrow = false, bleed = false }: { 
   useEffect(() => { setGroup(''); setPagesOpen(false) }, [path])
 
   return <div className="app-shell">
+    {/* Today's load as a dot matrix behind the page; a bleed page (the map) fills the viewport itself. */}
+    {!bleed && <DotGround load={groundLoad} />}
     <header className={`topnav ${navHidden ? 'topnav-hidden' : ''}`}>
       <Link className="brand" href="/dashboard"><BrandLockup /></Link>
       <NavBar current={current} group={group} setGroup={setGroup} />

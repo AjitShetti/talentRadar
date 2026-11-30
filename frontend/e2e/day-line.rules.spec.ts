@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { BriefingCard } from '../lib/api'
 import {
-  applicationNotes, clearDay, clockLabel, dayFor, dayIsFresh, daySnapshot, forgetNote, istMinutes, labelFlips, labelledMarks, markForAction, marksFromCards, nextMark, publishBriefing, untilLabel, type DayMark,
+  applicationNotes, clearDay, clockLabel, dayFor, dayIsFresh, daySnapshot, forgetNote, istMinutes, labelFlips, labelledMarks, loadFromCards, markForAction, marksFromCards, MAX_LOAD, nextMark, publishBriefing, untilLabel, type DayMark,
 } from '../lib/day-line'
 
 /**
@@ -160,4 +160,45 @@ test('a row is only told what a card says about that application', () => {
   ], NOW)
   expect(notes.get('a3')).toBe('Gone quiet')
   expect(notes.size).toBe(1)
+})
+
+test('the load counts what needs you today, capped at six', () => {
+  const today = [
+    card({ id: 'scheduled_interview:a1', kind: 'scheduled_interview', meta: { scheduled_at: '2026-11-01T10:30:00Z', company: 'Northwind' } }),
+    card({ id: 'event_today:e1', kind: 'event_today', meta: { starts_at: '2026-11-01T13:30:00Z' } }),
+    card({ id: 'practice_deadline:t1', kind: 'practice_deadline', meta: { deadline_at: '2026-11-01T10:30:00Z' } }),
+    card({ id: 'practice_today', kind: 'practice_today' }),
+  ]
+  const followUps = card({ id: 'outreach_followup', kind: 'outreach_followup', meta: { count: 3 } })
+  expect(loadFromCards([...today, followUps], NOW)).toBe(MAX_LOAD)
+  expect(MAX_LOAD).toBe(6)
+  expect(loadFromCards(today, NOW)).toBe(4)
+  expect(loadFromCards([card({ id: 'outreach_pack', kind: 'outreach_pack', meta: { companies: 3 } })], NOW)).toBe(1)
+})
+
+test('an interview on another IST day, a cancelled event and cards that are not for today add nothing', () => {
+  const tomorrow = card({
+    id: 'scheduled_interview:a1', kind: 'scheduled_interview', meta: { scheduled_at: '2026-11-01T18:30:00Z', company: 'Northwind', days_away: 1 },
+  })
+  expect(loadFromCards([
+    tomorrow,
+    card({ id: 'event_today:e2', kind: 'event_today', meta: { status: 'cancelled' } }),
+    card({ id: 'event_today:e3', kind: 'event_today', tone: 'warning', meta: {} }),
+    card({ id: 'interview_stage:a2', kind: 'interview_stage', meta: { application_id: 'a2' } }),
+    card({ id: 'stale_application:a3', kind: 'stale_application' }),
+  ], NOW)).toBe(0)
+})
+
+test('a follow-up with no readable count is one', () => {
+  expect(loadFromCards([card({ id: 'outreach_followup', kind: 'outreach_followup', meta: {} })], NOW)).toBe(1)
+  expect(loadFromCards([card({ id: 'outreach_followup', kind: 'outreach_followup', meta: { count: 'many' } })], NOW)).toBe(1)
+})
+
+test('the load is null until a briefing for this user and day is published', () => {
+  clearDay()
+  expect(dayFor(daySnapshot(), 'a@x', NOW).load).toBeNull()
+  publishBriefing({ generated_at: new Date().toISOString(), cards: [card({ id: 'p', kind: 'practice_today' })], headline: '', hidden_count: 0, stats: {} }, 'a@x')
+  expect(dayFor(daySnapshot(), 'a@x', Date.now()).load).toBe(1)
+  expect(dayFor(daySnapshot(), 'b@x', Date.now()).load).toBeNull()
+  clearDay()
 })
