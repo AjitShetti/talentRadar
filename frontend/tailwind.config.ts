@@ -63,6 +63,12 @@ const config: Config = {
         ring: token('accent-ring'),
         // The translucent overlay itself: bg-hi/[.08] is white at 8% on dark and black at 8% on light.
         hi: 'rgb(var(--hi) / <alpha-value>)',
+        // What a sheet or dialog dims the page with. Dark-tinted in both themes, lighter on the light one.
+        scrim: token('scrim'),
+        // The recessed track, the raised pill and the chosen label of a segmented control or a tab list.
+        'seg-track': token('seg-track'),
+        'seg-pill': token('seg-pill'),
+        'seg-on': token('seg-on'),
         'ink-2': token('ink-2'),
         faint: token('faint'),
         'on-shine': token('on-shine'),
@@ -92,6 +98,9 @@ const config: Config = {
         card: 'var(--card-shadow)',
         hairline: 'inset 0 0 0 .5px rgb(var(--hi) / .16)',
         'hairline-strong': 'inset 0 0 0 .5px rgb(var(--hi) / .24)',
+        // The same two shadows as .seg and .seg-pill in globals.css.
+        'seg-track': 'inset 0 1px 2px rgb(0 0 0 / calc(.35 * var(--shade)))',
+        'seg-pill': 'inset 0 .5px 0 rgba(255,255,255,.18), 0 3px 8px rgb(0 0 0 / calc(.35 * var(--shade)))',
       },
       borderRadius: {
         sm: 'var(--r-sm)',
@@ -107,6 +116,15 @@ const config: Config = {
       fontFamily: {
         sans: 'var(--font-text)',
         display: 'var(--font-display)',
+      },
+      // Radix measures the open panel and puts its height in --radix-accordion-content-height.
+      keyframes: {
+        'accordion-down': { from: { height: '0' }, to: { height: 'var(--radix-accordion-content-height)' } },
+        'accordion-up': { from: { height: 'var(--radix-accordion-content-height)' }, to: { height: '0' } },
+      },
+      animation: {
+        'accordion-down': 'accordion-down .25s var(--ease-out)',
+        'accordion-up': 'accordion-up .2s var(--ease-out)',
       },
     },
   },

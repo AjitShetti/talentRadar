@@ -1,4 +1,11 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import './tailwind.css';
+
+/* tailwind.css is imported above, not from layout.tsx. Two files imported from a layout are ordered by
+   the bundler, and `next dev` and `next build` order them differently. postcss-import (postcss.config.js)
+   inlines this @import before Tailwind runs, so tailwind.css is the top of this one stylesheet in both,
+   and a tie between a utility class and a rule below goes to the rule. It stays under the font import
+   because an @import after any other rule is ignored. */
 
 /* ══════════════════════════════════════════════════════════════════════════
    TalentRadar — dark, the way Apple does dark.
@@ -87,6 +94,7 @@
      every translucent overlay (rgb(var(--hi) / .08)): white on black, black on
      light. --shade scales every drop shadow, which reads much heavier on light. */
   --hi:255 255 255;
+  --scrim:rgba(0,0,0,.6);
   --shade:1;
   --nav-bg:rgba(0,0,0,.72);
   --glider:rgba(255,255,255,.14);
@@ -165,6 +173,7 @@
   --shadow-pop:0 0 0 .5px rgba(0,0,0,.08),0 24px 50px -16px rgba(0,0,0,.28),0 6px 16px -8px rgba(0,0,0,.12);
 
   --hi:0 0 0;
+  --scrim:rgba(0,0,0,.4);
   --shade:.4;
   --nav-bg:rgba(245,245,247,.8);
   --glider:#FFFFFF;

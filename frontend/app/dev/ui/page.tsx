@@ -1,19 +1,27 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import MenuDemo from './menu-demo'
+import NavigationDemo from './navigation-demo'
+import SegmentedDemo from './segmented-demo'
 
 export const metadata: Metadata = { title: 'UI kit', robots: { index: false, follow: false } }
 
@@ -212,6 +220,102 @@ export default function UiGallery() {
               ))}
             </ul>
           </ScrollArea>
+        </Section>
+
+        <Section title="Sheet">
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="secondary">Open sheet</Button>
+            </SheetTrigger>
+            <SheetContent>
+              <SheetHeader>
+                <SheetTitle>Saved search</SheetTitle>
+                <SheetDescription>From the right on a desktop, from the bottom on a phone.</SheetDescription>
+              </SheetHeader>
+              <div className="grid gap-2">
+                <Label htmlFor="gallery-sheet-title">Search title</Label>
+                <Input id="gallery-sheet-title" placeholder="Backend, Bengaluru" />
+              </div>
+              <SheetFooter>
+                <SheetClose asChild>
+                  <Button size="sm" variant="secondary">Cancel</Button>
+                </SheetClose>
+                <Button size="sm">Save</Button>
+              </SheetFooter>
+            </SheetContent>
+          </Sheet>
+        </Section>
+
+        <Section title="Dialog">
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button variant="secondary">Open dialog</Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Delete this search?</DialogTitle>
+                <DialogDescription>The roles it found stay on your tracker.</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button size="sm" variant="secondary">Keep it</Button>
+                </DialogClose>
+                <Button size="sm" variant="destructive">Delete</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </Section>
+
+        <Section title="Dropdown menu">
+          <MenuDemo />
+        </Section>
+
+        <Section title="Navigation menu">
+          <NavigationDemo />
+        </Section>
+
+        <Section title="Tabs">
+          <Tabs defaultValue="roles">
+            <TabsList aria-label="Gallery tabs">
+              <TabsTrigger value="roles">Roles</TabsTrigger>
+              <TabsTrigger value="companies">Companies</TabsTrigger>
+              <TabsTrigger value="people">People</TabsTrigger>
+            </TabsList>
+            <TabsContent value="roles">Eleven roles match this search.</TabsContent>
+            <TabsContent value="companies">Four companies are hiring for it.</TabsContent>
+            <TabsContent value="people">Two people are worth a message.</TabsContent>
+          </Tabs>
+        </Section>
+
+        <Section title="Toggle group">
+          <div className="flex flex-wrap items-center gap-6">
+            <ToggleGroup type="single" variant="outline" defaultValue="week" aria-label="Gallery range">
+              <ToggleGroupItem value="day">Day</ToggleGroupItem>
+              <ToggleGroupItem value="week">Week</ToggleGroupItem>
+              <ToggleGroupItem value="month">Month</ToggleGroupItem>
+            </ToggleGroup>
+            <ToggleGroup type="multiple" aria-label="Gallery sources">
+              <ToggleGroupItem value="greenhouse">Greenhouse</ToggleGroupItem>
+              <ToggleGroupItem value="lever">Lever</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+        </Section>
+
+        <Section title="Accordion">
+          <Accordion type="single" collapsible className="max-w-[560px]">
+            <AccordionItem value="why">
+              <AccordionTrigger>Why is this role shown?</AccordionTrigger>
+              <AccordionContent>It matches your title and was posted by the company itself this week.</AccordionContent>
+            </AccordionItem>
+            <AccordionItem value="how">
+              <AccordionTrigger>How fresh is it?</AccordionTrigger>
+              <AccordionContent>It was last seen live on the board of the company two days ago.</AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </Section>
+
+        <Section title="Segmented">
+          <SegmentedDemo />
         </Section>
       </div>
     </main>

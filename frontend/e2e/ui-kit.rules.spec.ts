@@ -42,13 +42,29 @@ test('preflight stays off', () => {
   expect(read('tailwind.config.ts')).toMatch(/preflight:\s*false/)
 })
 
-test('tailwind loads before globals', () => {
-  const layout = read('app/layout.tsx')
-  const tailwind = layout.indexOf('./tailwind.css')
-  const globals = layout.indexOf('./globals.css')
-  expect(tailwind, 'app/layout.tsx imports ./tailwind.css').toBeGreaterThanOrEqual(0)
-  expect(globals, 'app/layout.tsx imports ./globals.css').toBeGreaterThanOrEqual(0)
-  expect(tailwind, 'tailwind.css comes first, so globals.css wins a tie').toBeLessThan(globals)
+test('tailwind.css is imported by globals.css, so its place in the cascade is the same in dev and build', () => {
+  // Two files imported from layout.tsx are ordered by the bundler: `next dev` put tailwind.css after
+  // globals.css while `next build` put it before, so a tie between a utility and a hand-written
+  // rule went one way on a developer's machine and the other in production. An @import that the
+  // bundler resolves (css-loader) is no better: in `next dev` it still came out after its importer.
+  // postcss-import inlines it before Tailwind runs, so the two are one stylesheet in the order they
+  // are written. ui-kit.spec.ts reads a real tie in the browser, in dev and (by hand) in a build.
+  expect(read('app/layout.tsx'), 'layout.tsx must not import tailwind.css itself').not.toContain('tailwind.css')
+  const plugins = Object.keys((require(join(ROOT, 'postcss.config.js')) as { plugins: Record<string, unknown> }).plugins)
+  expect(plugins.slice(0, 2), 'postcss-import runs first, so Tailwind sees one stylesheet').toEqual(['postcss-import', 'tailwindcss'])
+  const pkg = JSON.parse(read('package.json')) as { devDependencies?: Record<string, string> }
+  expect(Object.keys(pkg.devDependencies ?? {}), 'postcss-import is a declared dependency, not Tailwind\'s').toContain('postcss-import')
+  const imports = [...read('app/globals.css').matchAll(/^@import\s+(.+);$/gm)].map(match => match[1].trim())
+  expect(imports.length, 'globals.css opens with the font import and then the tailwind.css one').toBe(2)
+  // A CSS @import after any rule is ignored, so the web font stays first and tailwind.css second.
+  expect(imports[0]).toContain('fonts.googleapis.com')
+  expect(imports[1]).toBe("'./tailwind.css'")
+  // The two imports are the only statements before the first rule.
+  const body = read('app/globals.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^@import .+;$/gm, '').trim()
+  expect(body.startsWith(':root'), 'no rule comes before the @import lines').toBe(true)
+  // tailwind.css is imported once, by globals.css, and by nothing else.
+  const importers = [...tsxFiles('app'), ...tsxFiles('components')].filter(file => /tailwind\.css/.test(read(file)))
+  expect(importers).toEqual([])
 })
 
 test('no dark: classes and no raw palette', () => {
@@ -86,6 +102,14 @@ test('components/ui imports no icon and marks every control with data-ui', () =>
     if (!text.includes('forwardRef')) offenders.push(`${file}: no forwardRef`)
   }
   expect(offenders.map(o => o.replace(/\\/g, '/'))).toEqual([])
+})
+
+test('components/ui removes an outline only behind a focus variant', () => {
+  // globals.css gives every :focus-visible element an azure outline, and it comes after tailwind.css,
+  // so a bare `outline-none` (one class, the same weight) loses to it and the ring shows anyway.
+  // `focus:outline-none` and `focus-visible:outline-none` carry a pseudo-class and win in any order.
+  const offenders = tsxFiles('components/ui').filter(file => /(^|[\s"'`])outline-none\b/.test(read(file)))
+  expect(offenders.map(file => file.replace(/\\/g, '/'))).toEqual([])
 })
 
 /** The CSS Tailwind writes for these class names, built from the real tailwind.config.ts. */

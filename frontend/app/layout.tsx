@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
 import ApiWarmup from '@/components/ApiWarmup'
 import { THEME_SCRIPT } from '@/lib/theme'
-import './tailwind.css'
 import './globals.css'
 
 export const metadata: Metadata = { title: 'TalentRadar — Your next move, clearer', description: 'AI-powered career intelligence for modern job seekers.' }
