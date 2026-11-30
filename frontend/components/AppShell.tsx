@@ -1,63 +1,22 @@
 'use client'
 
 import Link from 'next/link'
+import AccountTrigger from '@/components/AccountTrigger'
 import BrandLockup from '@/components/BrandLockup'
 import DayLine from '@/components/DayLine'
-import ThemeSwitch from '@/components/ThemeSwitch'
+import PagesButton from '@/components/PagesButton'
 import Tour from '@/components/Tour'
-import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger, navigationMenuTriggerStyle } from '@/components/ui/navigation-menu'
-import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { api, currentEmail, PROFILE_NAME_EVENT, signOut } from '@/lib/api'
-import { TOUR_EVENT, type TourTarget } from '@/lib/tour'
-import { useMediaQuery } from '@/lib/use-media-query'
+import { activeHref, entryHas, NAV } from '@/lib/nav'
+import type { OpenedBy } from '@/components/AccountMenu'
+import { useLazyComponent } from '@/lib/use-lazy-component'
 import { cn } from '@/lib/utils'
 
-type NavLink = { label: string; href: string }
-type NavEntry = { label: string; href: string; items?: undefined } | { label: string; href?: undefined; items: NavLink[]; tour?: TourTarget }
-
-/**
- * The bar holds four things. Everything that gets someone hired sits under
- * "Job hunt"; everything that gets them ready sits under "Prep". Profile and
- * Resume Studio are about the user, not the search, so they live in the
- * account menu.
- */
-const NAV: NavEntry[] = [
-  { label: 'Overview', href: '/dashboard' },
-  {
-    label: 'Job hunt', tour: 'jobs', items: [
-      { label: 'Find roles', href: '/search' },
-      { label: 'Applications', href: '/applications' },
-      { label: 'Outreach', href: '/outreach' },
-      { label: 'Companies', href: '/company-intel' },
-    ],
-  },
-  {
-    label: 'Prep', tour: 'prep', items: [
-      { label: 'Practice', href: '/practice' },
-      { label: 'Mock interviews', href: '/interview' },
-    ],
-  },
-  { label: 'Events', href: '/events' },
-]
-
-/** Routes that belong to a group without being one of its menu items. */
-const ALIASES: [string, string][] = [['/roles', '/search']]
-
-const under = (path: string, href: string) => path === href || path.startsWith(href + '/')
-
-/** The menu link the path belongs to: the longest matching href wins. */
-function activeHref(path: string): string | null {
-  const alias = ALIASES.find(([prefix]) => under(path, prefix))
-  if (alias) return alias[1]
-  const hrefs = NAV.flatMap(entry => entry.items ? entry.items.map(item => item.href) : [entry.href])
-  return hrefs.filter(href => under(path, href)).sort((a, b) => b.length - a.length)[0] ?? null
-}
-
-const entryHas = (entry: NavEntry, href: string | null) => href !== null && (entry.items ? entry.items.some(item => item.href === href) : entry.href === href)
+const loadPagesSheet = () => import('@/components/PagesSheet')
+const loadAccountMenu = () => import('@/components/AccountMenu')
 
 /**
  * `narrow` puts the page on a single measured column instead of the full
@@ -117,7 +76,7 @@ export default function AppShell({ children, narrow = false, bleed = false }: { 
     <header className={`topnav ${navHidden ? 'topnav-hidden' : ''}`}>
       <Link className="brand" href="/dashboard"><BrandLockup /></Link>
       <NavBar current={current} group={group} setGroup={setGroup} />
-      <PagesSheet current={current} open={pagesOpen} setOpen={setPagesOpen} />
+      <PagesMenu current={current} open={pagesOpen} setOpen={setPagesOpen} />
       <div className="top-actions">
         {email
           ? <UserMenu email={email} />
@@ -131,9 +90,6 @@ export default function AppShell({ children, narrow = false, bleed = false }: { 
   </div>
 }
 
-/** Below this width the pages are one Menu button. The tour points at it instead of at the groups it hides. */
-const PHONE = '(max-width: 559px)'
-
 /** The page the user is on, lit in the track. The pill and its shadow are the theme's glider (--glider). */
 const lit = 'data-[active]:bg-glider data-[active]:shadow-glider'
 
@@ -144,11 +100,10 @@ const panelLink = 'flex min-h-9 items-center rounded-md px-3 text-[13.5px] font-
  * The pages, from 560px up: a pill track holding Overview and Events as links and Job hunt and Prep as
  * groups. A group opens on hover (a fine pointer only, which Radix decides) and on click, and its panel
  * lists the pages, a name each. Radix keeps the arrow keys, Escape and the focus. The panel's
- * holder is as wide as the track (`[&>div:last-child]:w-full`) so that the panel centres under it.
+ * holder is as wide as the track (`viewportClassName`) so that the panel centres under it.
  */
 function NavBar({ current, group, setGroup }: { current: string | null; group: string; setGroup: (value: string) => void }) {
-  const phone = useMediaQuery(PHONE)
-  return <NavigationMenu value={group} onValueChange={setGroup} delayDuration={90} skipDelayDuration={250} className="justify-self-center max-[559px]:hidden [&>div:last-child]:w-full">
+  return <NavigationMenu value={group} onValueChange={setGroup} delayDuration={90} skipDelayDuration={250} className="justify-self-center max-[559px]:hidden" viewportClassName="w-full">
     <NavigationMenuList className="gap-0.5 rounded-pill bg-hi/[.06] p-1 shadow-hairline">
       {NAV.map(entry => {
         const active = entryHas(entry, current)
@@ -160,7 +115,7 @@ function NavBar({ current, group, setGroup }: { current: string | null; group: s
           </NavigationMenuItem>
         }
         return <NavigationMenuItem key={entry.label} value={entry.label}>
-          <NavigationMenuTrigger className={lit} data-active={active ? '' : undefined} data-tour={phone ? undefined : entry.tour}>{entry.label}</NavigationMenuTrigger>
+          <NavigationMenuTrigger className={lit} data-active={active ? '' : undefined} data-tour={entry.tour}>{entry.label}</NavigationMenuTrigger>
           <NavigationMenuContent>
             <ul className="m-0 grid w-[208px] list-none gap-0.5 p-0">
               {entry.items.map(item => <li key={item.href}>
@@ -176,37 +131,16 @@ function NavBar({ current, group, setGroup }: { current: string | null; group: s
   </NavigationMenu>
 }
 
-/** A row of the Menu sheet: one word, 44px tall. */
-const sheetLink = 'flex min-h-11 items-center rounded-md px-3 text-[15px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:rounded-md focus-visible:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-azure aria-[current=page]:text-azure-dark'
-
 /**
- * The pages, below 560px: one secondary `Menu` button in the middle of the bar, and a Sheet (from the
- * bottom on a phone) that lists every page, grouped as the desktop bar groups them. A page followed
- * from it closes it.
+ * The pages, below 560px: one secondary `Menu` button in the middle of the bar. It is drawn plain; the
+ * Sheet behind it (a dialog from the bottom on a phone, listing every page grouped as the desktop bar
+ * groups them, components/PagesSheet.tsx) is fetched when the button is first pointed at or focused, and
+ * mounted, open, when it is pressed. A desktop never fetches it.
  */
-function PagesSheet({ current, open, setOpen }: { current: string | null; open: boolean; setOpen: (open: boolean) => void }) {
-  const phone = useMediaQuery(PHONE)
-  const row = (href: string, label: string) => <li key={href}>
-    <SheetClose asChild>
-      <Link href={href} className={sheetLink} aria-current={href === current ? 'page' : undefined}>{label}</Link>
-    </SheetClose>
-  </li>
-  return <Sheet open={open} onOpenChange={setOpen}>
-    <SheetTrigger asChild>
-      <Button variant="secondary" size="sm" className="justify-self-center min-[560px]:hidden" data-tour={phone ? 'jobs' : undefined}>Menu</Button>
-    </SheetTrigger>
-    <SheetContent aria-describedby={undefined}>
-      <SheetHeader><SheetTitle>Menu</SheetTitle></SheetHeader>
-      <nav aria-label="Pages" className="-mx-3 flex flex-col gap-3">
-        {NAV.map(entry => entry.items
-          ? <section key={entry.label} aria-labelledby={`pages-${entry.label}`}>
-              <h3 id={`pages-${entry.label}`} className="m-0 px-3 pb-1 text-xs font-semibold text-faint">{entry.label}</h3>
-              <ul className="m-0 grid list-none gap-0.5 p-0">{entry.items.map(item => row(item.href, item.label))}</ul>
-            </section>
-          : <ul key={entry.label} className="m-0 grid list-none gap-0.5 p-0">{row(entry.href, entry.label)}</ul>)}
-      </nav>
-    </SheetContent>
-  </Sheet>
+function PagesMenu({ current, open, setOpen }: { current: string | null; open: boolean; setOpen: (open: boolean) => void }) {
+  const { Component: PagesSheet, preload, mount } = useLazyComponent(loadPagesSheet)
+  if (PagesSheet) return <PagesSheet current={current} open={open} setOpen={setOpen} />
+  return <PagesButton onPointerEnter={preload} onFocus={preload} onClick={() => { setOpen(true); void mount() }} />
 }
 
 const nameKey = (email: string) => `tr.name:${email}`
@@ -226,16 +160,12 @@ function Avatar({ initials, size }: { initials: string; size: keyof typeof AVATA
 }
 
 /**
- * The account menu: who is signed in, the theme, settings and the resume studio, the tour and sign out. A
- * DropdownMenu, so Radix owns Escape (focus returns to the trigger), the arrow keys and the outside click.
- * The Appearance switch is a radio group inside it, which Radix's roving focus does not see, so Up and Down
- * hand over to it and back (`bridge`).
+ * The account menu: the avatar button, drawn plain, and behind it a DropdownMenu (components/AccountMenu.tsx,
+ * Radix) fetched when the avatar is first pointed at or focused, and mounted, open, when it is pressed.
+ * Until then Escape, the arrows and the focus are not Radix's, because there is no menu to keep them for.
  */
 function UserMenu({ email }: { email: string }) {
   const router = useRouter()
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  // What to do once the menu has closed and given focus back: the tour wants the page, not a vanishing menu item.
-  const afterClose = useRef<'tour' | null>(null)
   const [name, setName] = useState<string | null>(null)
 
   // The name is one profile read, remembered per address so it is not refetched on every route.
@@ -269,57 +199,21 @@ function UserMenu({ email }: { email: string }) {
     signOut(); router.push('/login')
   }
 
-  /** Up from the first row lands on the Appearance switch, and Down from the switch lands on the first row. */
-  const bridge = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    const menu = e.currentTarget
-    const radios = Array.from(menu.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]'))
-    const stop = radios.find(radio => radio.getAttribute('aria-checked') === 'true') ?? radios[0]
-    const first = menu.querySelector<HTMLElement>('[role="menuitem"]')
-    if (!stop || !first) return
-    const target = e.target as HTMLElement
-    if (e.key === 'ArrowDown' && radios.includes(target)) { e.preventDefault(); first.focus() }
-    else if (e.key === 'ArrowUp' && target === first) { e.preventDefault(); stop.focus() }
-  }
+  const { Component: AccountMenu, preload, mount } = useLazyComponent(loadAccountMenu)
+  // How the first press was made: the menu opens on mount, and a keyboard press also takes focus to the first row.
+  const [openedBy, setOpenedBy] = useState<OpenedBy | undefined>(undefined)
+  const ask = (by: OpenedBy) => { setOpenedBy(by); void mount() }
 
-  return <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      {/* `user-trigger` carries no style: it is the name the e2e specs find the avatar button by. */}
-      <Button ref={triggerRef} variant="secondary" className="user-trigger gap-2 pl-1 pr-3" aria-label={`Account menu for ${display}`}>
-        <Avatar initials={initials} size="trigger" />
-        <span className="max-w-[120px] truncate font-medium max-[900px]:hidden">{display.split(' ')[0]}</span>
-        <i className="caret text-faint" aria-hidden="true" />
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="end"
-      collisionPadding={12}
-      className="w-[264px] max-w-[calc(100vw-24px)]"
-      onKeyDown={bridge}
-      onCloseAutoFocus={e => {
-        if (afterClose.current !== 'tour') return
-        afterClose.current = null
-        e.preventDefault()
-        triggerRef.current?.focus({ preventScroll: true })
-        window.dispatchEvent(new Event(TOUR_EVENT))
-      }}
-    >
-      <div className="flex items-center gap-3 px-2 pb-3 pt-2">
-        <Avatar initials={initials} size="panel" />
-        <div className="min-w-0">
-          <strong className="block truncate text-sm font-semibold">{display}</strong>
-          <small className="mt-0.5 block truncate text-xs text-faint">{email}</small>
-        </div>
-      </div>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-      <div className="px-2 pb-2"><ThemeSwitch /></div>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem asChild><Link href="/settings">Settings</Link></DropdownMenuItem>
-      <DropdownMenuItem asChild><Link href="/resume-studio">Resume studio</Link></DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => { afterClose.current = 'tour' }}>Take the tour</DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={leave}>Sign out</DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
+  if (AccountMenu) return <AccountMenu display={display} email={email} initials={initials} onLeave={leave} openedBy={openedBy} />
+  return <AccountTrigger
+    display={display}
+    initials={initials}
+    aria-haspopup="menu"
+    aria-expanded="false"
+    onPointerEnter={preload}
+    onFocus={preload}
+    // Enter and Space arrive as a click with no pointer (detail 0), and ArrowDown opens the menu as Radix's does.
+    onClick={e => ask(e.detail === 0 ? 'keyboard' : 'pointer')}
+    onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); ask('keyboard') } }}
+  />
 }

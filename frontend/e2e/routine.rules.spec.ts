@@ -6,7 +6,7 @@ import {
 import {
   clearDay, mergeMarks, nextMark, onRoutine, publishRoutine, resetArrival, routineFor, routineIsFresh, routineSnapshot, tickLocally, type DayMark,
 } from '../lib/day-line'
-import { CARD_GAP, GUTTER, SPOT_PAD, TOUR_EVENT, TOUR_STEPS, placeCard, shouldAutoStart, spotlight } from '../lib/tour'
+import { CARD_GAP, GUTTER, SPOT_PAD, TOUR_EVENT, TOUR_STEPS, placeCard, shouldAutoStart, spotlight, tourSelectors } from '../lib/tour'
 
 /**
  * The routine's rules, run on `lib/routine.ts` and the routine half of `lib/day-line.ts` with no
@@ -333,6 +333,13 @@ test('the tour has five steps, in the order of the page: Job hunt three times, P
   expect(TOUR_STEPS[0].body).toBe('Search live openings across the boards, then apply from the role.')
   expect(TOUR_STEPS[4].body).toBe('This line is your routine: what each hour is for. Tick blocks off under Your day on the Overview, and change the times whenever you like.')
   for (const step of TOUR_STEPS) expect(step.body.length).toBeGreaterThan(0)
+})
+
+test('a step is looked for by its own mark, and Job hunt and Prep fall back to the Menu button that stands for them on a phone', () => {
+  expect(tourSelectors('jobs')).toEqual(['[data-tour="jobs"]', '[data-tour="menu"]'])
+  expect(tourSelectors('prep')).toEqual(['[data-tour="prep"]', '[data-tour="menu"]'])
+  // The day line has no stand-in: a page without one (a bleed page) shows the step with no cut-out.
+  expect(tourSelectors('day')).toEqual(['[data-tour="day"]'])
 })
 
 test('the cut-out is the target and six pixels around it, and there is none without a target', () => {

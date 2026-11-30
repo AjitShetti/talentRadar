@@ -125,6 +125,73 @@ test('phone nav is a Menu sheet', async ({ page, errors: _errors }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
+test('on a phone the tour points at the Menu button for Job hunt and for Prep, which the bar hides', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/applications')
+  await account(page).click()
+  await page.getByRole('menuitem', { name: 'Take the tour' }).click()
+  const tour = page.getByRole('dialog', { name: 'Find roles' })
+  await expect(tour).toBeVisible()
+  const menu = page.getByRole('button', { name: 'Menu', exact: true })
+  const cut = page.locator('.tour-cut')
+
+  // The cut-out is the Menu button, and not the empty middle of the page a missing target leaves.
+  const aroundMenu = async () => {
+    await expect(cut).not.toHaveAttribute('data-none', 'true')
+    await expect.poll(async () => {
+      const [spot, button] = await Promise.all([cut.boundingBox(), menu.boundingBox()])
+      if (!spot || !button) return false
+      return spot.x <= button.x && spot.y <= button.y && spot.x + spot.width >= button.x + button.width && spot.y + spot.height >= button.y + button.height
+    }, { message: 'the spotlight surrounds the Menu button' }).toBe(true)
+  }
+  await expect(tour).toContainText('1 of 5')
+  await aroundMenu()
+  // The card is named by its step, so it is found by its class from here on.
+  const card = page.locator('.tour-card')
+  for (let step = 2; step <= 4; step++) await card.getByRole('button', { name: 'Next' }).click()
+  await expect(card).toContainText('4 of 5')
+  await expect(card.getByRole('heading', { name: 'Practice and mock interviews' })).toBeVisible()
+  await aroundMenu()
+})
+
+test('at 600 the bar fits: nothing scrolls sideways, the track and the avatar stay apart, every target is 44px', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 600, height: 800 })
+  await page.goto('/applications')
+  await expect(main(page)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(600)
+
+  const track = main(page).locator('ul').first()
+  const [brand, trackBox, avatar] = await Promise.all([page.locator('a.brand').boundingBox(), track.boundingBox(), account(page).boundingBox()])
+  if (!brand || !trackBox || !avatar) throw new Error('the brand, the track or the avatar has no box')
+  expect(brand.x + brand.width, 'the brand ends before the track').toBeLessThanOrEqual(trackBox.x)
+  expect(trackBox.x + trackBox.width, 'the track ends before the avatar').toBeLessThanOrEqual(avatar.x)
+  expect(avatar.x + avatar.width, 'the avatar stays on the page').toBeLessThanOrEqual(600)
+
+  for (const control of [
+    main(page).getByRole('link', { name: 'Overview', exact: true }),
+    main(page).getByRole('button', { name: 'Job hunt' }),
+    main(page).getByRole('button', { name: 'Prep' }),
+    main(page).getByRole('link', { name: 'Events', exact: true }),
+    account(page),
+  ]) {
+    expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+  }
+
+  // A group's panel opens inside the page, and its rows are 44px too.
+  await main(page).getByRole('button', { name: 'Job hunt' }).click()
+  const row = main(page).getByRole('link', { name: 'Applications', exact: true })
+  await expect(row).toBeVisible()
+  expect((await row.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
+  const panel = main(page).getByRole('link', { name: 'Find roles', exact: true }).locator('xpath=ancestor::ul[1]')
+  const panelBox = await panel.boundingBox()
+  if (!panelBox) throw new Error('the panel has no box')
+  expect(panelBox.x).toBeGreaterThanOrEqual(0)
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(600)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(600)
+})
+
 test('avatar menu closes on Escape and returns focus', async ({ page, errors: _errors }) => {
   await signIn(page)
   await page.setViewportSize({ width: 1280, height: 800 })

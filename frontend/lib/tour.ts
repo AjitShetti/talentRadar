@@ -12,6 +12,16 @@ export const TOUR_EVENT = 'tr:tour'
 /** What a step points at: `data-tour` on the Job hunt and Prep nav buttons, and on the day line. */
 export type TourTarget = 'jobs' | 'prep' | 'day'
 
+/**
+ * Where to look for a step's target, first match with a box wins. Below 560px the bar holds no Job hunt
+ * or Prep button, only the Menu button (`data-tour="menu"`) that stands for every page, so on a phone
+ * both of those steps point at it. The day line has no stand-in: a page without one shows no cut-out.
+ */
+export function tourSelectors(target: TourTarget): string[] {
+  const own = `[data-tour="${target}"]`
+  return target === 'day' ? [own] : [own, '[data-tour="menu"]']
+}
+
 export const TOUR_STEPS: { target: TourTarget; title: string; body: string }[] = [
   { target: 'jobs', title: 'Find roles', body: 'Search live openings across the boards, then apply from the role.' },
   { target: 'jobs', title: 'Applications', body: 'Every role you go for sits here, from saved to offer. Under Job hunt.' },
