@@ -1,0 +1,219 @@
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { NativeSelect } from '@/components/ui/native-select'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+
+export const metadata: Metadata = { title: 'UI kit', robots: { index: false, follow: false } }
+
+const VARIANTS = ['default', 'secondary', 'ghost', 'link', 'destructive'] as const
+const SIZES = ['sm', 'default', 'lg'] as const
+const BADGES = ['neutral', 'accent', 'success', 'warning', 'danger', 'warm'] as const
+
+// The worst cases the kit has to survive at 375px: a 60-character address with no break in it
+// and an 80-character role title.
+const LONG_EMAIL = 'first.middle.lastname.recruiter@a-long-companies.example.com'
+const LONG_ROLE = 'Senior Staff Machine Learning Platform Engineer, Search Relevance & Ranking Team'
+
+const capital = (word: string) => word[0].toUpperCase() + word.slice(1)
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="min-w-0 space-y-4 border-t border-line-soft pt-8">
+      <h2 className="font-display text-xl font-semibold leading-6">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+/** Every component in `components/ui`, in every variant and size. Development only: it is a 404 in production. */
+export default function UiGallery() {
+  if (process.env.NODE_ENV === 'production') notFound()
+
+  return (
+    <main className="page-wrap">
+      <header className="day-title">
+        <h1 className="day-h1">UI kit</h1>
+      </header>
+
+      <div className="space-y-12">
+        <Section title="Buttons">
+          <div className="space-y-4">
+            {VARIANTS.map(variant => (
+              <div key={variant} className="flex flex-wrap items-center gap-3">
+                {SIZES.map(size => (
+                  <Button key={size} variant={variant} size={size}>
+                    {capital(variant)} {size}
+                  </Button>
+                ))}
+                <Button variant={variant} disabled>
+                  {capital(variant)} disabled
+                </Button>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button asChild variant="secondary">
+                <a href="#long">Anchor as button</a>
+              </Button>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Fields">
+          <div className="grid max-w-[560px] gap-5">
+            <div className="grid gap-2">
+              <Label htmlFor="gallery-name">Name</Label>
+              <Input id="gallery-name" placeholder="Asha Rao" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="gallery-email">Email</Label>
+              <Input id="gallery-email" type="email" defaultValue={LONG_EMAIL} />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="gallery-disabled">Disabled</Label>
+              <Input id="gallery-disabled" disabled defaultValue="Not editable" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="gallery-note">Note</Label>
+              <Textarea id="gallery-note" placeholder="Anything to remember" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="gallery-stage">Stage</Label>
+              <NativeSelect id="gallery-stage" defaultValue="interview">
+                <option value="saved">Saved</option>
+                <option value="applied">Applied</option>
+                <option value="interview">Interview</option>
+                <option value="offer">Offer</option>
+              </NativeSelect>
+            </div>
+            <div className="flex min-h-11 items-center gap-3">
+              <Checkbox id="gallery-remote" defaultChecked />
+              <Label htmlFor="gallery-remote">Remote only</Label>
+            </div>
+            <div className="flex min-h-11 items-center gap-3">
+              <Checkbox id="gallery-hybrid" />
+              <Label htmlFor="gallery-hybrid">Hybrid</Label>
+            </div>
+            <div className="flex min-h-11 items-center gap-3">
+              <Checkbox id="gallery-locked" disabled />
+              <Label htmlFor="gallery-locked">Disabled</Label>
+            </div>
+            <div className="flex min-h-11 items-center gap-3">
+              <Switch id="gallery-morning" defaultChecked />
+              <Label htmlFor="gallery-morning">Morning email</Label>
+            </div>
+            <div className="flex min-h-11 items-center gap-3">
+              <Switch id="gallery-weekly" />
+              <Label htmlFor="gallery-weekly">Weekly digest</Label>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Badges">
+          <div className="flex flex-wrap items-center gap-2">
+            {BADGES.map(variant => (
+              <Badge key={variant} variant={variant}>
+                {capital(variant)}
+              </Badge>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Card">
+          <div id="long" className="max-w-[560px]">
+            <Card>
+              <CardHeader>
+                <CardTitle>{LONG_ROLE}</CardTitle>
+                <CardDescription>{LONG_EMAIL}</CardDescription>
+              </CardHeader>
+              <CardContent className="text-sm">One object that holds its own controls.</CardContent>
+              <CardFooter className="gap-3">
+                <Button size="sm">Save</Button>
+                <Button size="sm" variant="ghost">Cancel</Button>
+              </CardFooter>
+            </Card>
+          </div>
+        </Section>
+
+        <Section title="Table">
+          <Table>
+            <TableCaption>Three roles on the tracker</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Role</TableHead>
+                <TableHead>Company</TableHead>
+                <TableHead>Stage</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow>
+                <TableCell>Backend engineer</TableCell>
+                <TableCell>Acme</TableCell>
+                <TableCell><Badge variant="accent">Applied</Badge></TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell>Data engineer</TableCell>
+                <TableCell>Globex</TableCell>
+                <TableCell><Badge variant="warm">Reply due</Badge></TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell>Platform engineer</TableCell>
+                <TableCell>Initech</TableCell>
+                <TableCell><Badge variant="success">Offer</Badge></TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </Section>
+
+        <Section title="Skeleton">
+          <div className="grid max-w-[560px] gap-3">
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-9 w-32 rounded-pill" />
+          </div>
+        </Section>
+
+        <Section title="Separator">
+          <div className="flex h-6 items-center gap-4 text-sm">
+            <span>Today</span>
+            <Separator orientation="vertical" />
+            <span>Tomorrow</span>
+          </div>
+          <Separator />
+        </Section>
+
+        <Section title="Tooltip">
+          <TooltipProvider delayDuration={0}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="secondary">Tooltip</Button>
+              </TooltipTrigger>
+              <TooltipContent>Says what the control does</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </Section>
+
+        <Section title="Scroll area">
+          <ScrollArea className="h-32 max-w-[560px] rounded-md border border-border">
+            <ul className="list-none space-y-2 p-4 text-sm">
+              {Array.from({ length: 12 }, (_, i) => (
+                <li key={i}>Row {i + 1}</li>
+              ))}
+            </ul>
+          </ScrollArea>
+        </Section>
+      </div>
+    </main>
+  )
+}
