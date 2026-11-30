@@ -50,7 +50,6 @@ logger = logging.getLogger(__name__)
 # Model configuration
 # ─────────────────────────────────────────────────────────────────────────────
 
-_DEFAULT_MODEL = "openai/gpt-oss-20b"   # fast & cheap; swap to gpt-oss-120b for quality
 _MAX_TOKENS = 2048
 _TEMPERATURE = 0.0   # zero temperature for deterministic, schema-faithful output
 
@@ -236,7 +235,7 @@ class JDParser:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = _DEFAULT_MODEL,
+        model: str | None = None,
         inter_request_delay: float = 0.5,
     ) -> None:
         settings = get_settings()
@@ -246,7 +245,8 @@ class JDParser:
                 "GROQ_API_KEY is not set. Add it to your .env file or pass it explicitly."
             )
         self._client = Groq(api_key=_key, max_retries=0)
-        self._model = model
+        # From settings, so a retired model is swapped from .env.
+        self._model = model or settings.groq_fast_model
         self._delay = inter_request_delay
 
     # ─────────────────────────────────────────────────────────────────────
