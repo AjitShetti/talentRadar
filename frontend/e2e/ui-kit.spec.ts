@@ -302,6 +302,52 @@ test('a dropdown submenu opens with the right arrow', async ({ page }) => {
   await expect(more.locator('.caret')).toHaveCount(1)
 })
 
+// One copy of every Radix layer internal (see ui-kit.rules.spec.ts): when a menu and the sheet or dialog
+// around it each carried their own, Escape closed both, a click in the menu counted as outside the
+// sheet, and the sheet's focus trap took focus back from the menu.
+for (const [layer, trigger, menuName] of [
+  ['sheet', 'Open sheet with menu', 'Sheet menu'],
+  ['dialog', 'Open dialog with menu', 'Dialog menu'],
+] as const) {
+  async function openMenuIn(page: Page) {
+    await open(page, 1440)
+    await button(page, trigger).click()
+    await expect(sheet(page)).toBeVisible()
+    const menuTrigger = sheet(page).getByRole('button', { name: menuName, exact: true })
+    await menuTrigger.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    return menuTrigger
+  }
+
+  test(`Escape in a menu inside a ${layer} closes the menu alone`, async ({ page }) => {
+    const menuTrigger = await openMenuIn(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toBeHidden()
+    await expect(sheet(page)).toBeVisible()
+    await expect(menuTrigger).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(sheet(page)).toBeHidden()
+    await expect(button(page, trigger)).toBeFocused()
+  })
+
+  test(`a menu inside a ${layer} keeps focus when the arrows move`, async ({ page }) => {
+    await openMenuIn(page)
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeFocused()
+  })
+
+  test(`choosing a menu item inside a ${layer} leaves the ${layer} open`, async ({ page }) => {
+    const menuTrigger = await openMenuIn(page)
+    await page.getByRole('menuitem', { name: 'Archive' }).click()
+    await expect(page.getByRole('menu')).toBeHidden()
+    await expect(sheet(page)).toBeVisible()
+    await expect(menuTrigger).toBeFocused()
+  })
+}
+
 test('menu items are 44px tall on a phone', async ({ page }) => {
   await open(page, 375)
   await button(page, 'Open menu').click()

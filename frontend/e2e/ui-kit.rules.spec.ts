@@ -36,6 +36,38 @@ test('no icon package', () => {
   }
 })
 
+test('the Radix packages are pinned, and each layer internal installs once', () => {
+  // A menu in a sheet only works when both read one copy of react-dismissable-layer (the stack of open
+  // layers: Escape closes the top one, a click inside the menu is not "outside" the sheet), of
+  // react-focus-scope (the stack of focus traps) and of react-focus-guards. @excalidraw/excalidraw
+  // pins react-popover 1.1.6 and its exact-version internals, so a newer kit package nested its own
+  // copies and the layers stopped seeing each other. The kit follows Excalidraw's batch, by exact
+  // version, until Excalidraw moves: then bump both together and let `npm ls` say one copy again.
+  const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string> }
+  const loose = Object.entries(pkg.dependencies)
+    .filter(([name, range]) => name.startsWith('@radix-ui/') && !/^\d+\.\d+\.\d+$/.test(range))
+    .map(([name, range]) => `${name}@${range}`)
+  expect(loose, 'a range lets npm install a newer Radix next to the one Excalidraw needs').toEqual([])
+
+  const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { version: string }> }
+  const layered = [
+    '@radix-ui/react-dismissable-layer',
+    '@radix-ui/react-focus-scope',
+    '@radix-ui/react-focus-guards',
+    '@radix-ui/react-popper',
+    '@radix-ui/react-portal',
+    'react-remove-scroll',
+    'aria-hidden',
+  ]
+  const copies = layered.map(name => {
+    const found = Object.entries(lock.packages)
+      .filter(([path]) => path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`))
+      .map(([path, entry]) => `${path}@${entry.version}`)
+    return { name, found }
+  })
+  expect(copies.filter(c => c.found.length !== 1), 'each is installed exactly once').toEqual([])
+})
+
 test('preflight stays off', () => {
   // Preflight resets every element on the page, and the 3,500 lines of CSS written without it
   // would all move. shadcn elements get their border defaults from [data-ui] instead.

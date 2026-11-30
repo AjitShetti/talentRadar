@@ -17,6 +17,10 @@ const ToggleGroupContext = React.createContext<
 /**
  * `type="single"` is a `radiogroup` of `radio` items, and `type="multiple"` a `toolbar` of
  * pressed-state buttons. Arrow keys move focus between items (select-on-arrow is Segmented's own).
+ *
+ * The roles are written here because the Radix release this kit is pinned to (1.1.x, the batch
+ * @excalidraw/excalidraw pins; see ui-kit.rules.spec.ts) gives both kinds `role="group"`, which
+ * leaves a `radio` outside a `radiogroup`. Newer Radix writes these two roles itself.
  */
 const ToggleGroup = React.forwardRef<
   React.ElementRef<typeof ToggleGroupPrimitive.Root>,
@@ -26,6 +30,7 @@ const ToggleGroup = React.forwardRef<
   <ToggleGroupPrimitive.Root
     ref={ref}
     data-ui
+    role={props.type === "single" ? "radiogroup" : "toolbar"}
     className={cn("inline-flex items-center gap-1", className)}
     {...props}
   >

@@ -23,6 +23,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import AnimatedListDemo from './animated-list-demo'
+import LayeredDemo from './layered-demo'
 import MenuDemo from './menu-demo'
 import NavigationDemo from './navigation-demo'
 import SegmentedDemo from './segmented-demo'
@@ -272,6 +273,10 @@ export default function UiGallery() {
 
         <Section title="Dropdown menu">
           <MenuDemo />
+        </Section>
+
+        <Section title="Menu inside a sheet and a dialog">
+          <LayeredDemo />
         </Section>
 
         <Section title="Navigation menu">

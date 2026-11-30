@@ -65,6 +65,25 @@ test('desktop groups open and lead to their pages', async ({ page, errors: _erro
   await expect(main(page).getByRole('link', { name: 'Applications', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
+test('opening a group and the account menu logs nothing to the console', async ({ page, errors: _errors }) => {
+  // Radix NavigationMenu 1.4 gave a function component a ref when a group opened ("Function components
+  // cannot be given refs"); the kit now follows the Radix batch Excalidraw pins, where it does not.
+  const logged: string[] = []
+  page.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') logged.push(`${message.type()}: ${message.text()}`)
+  })
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  await main(page).getByRole('button', { name: 'Job hunt' }).click()
+  await expect(main(page).getByRole('link', { name: 'Applications', exact: true })).toBeVisible()
+  await main(page).getByRole('button', { name: 'Prep' }).hover()
+  await expect(main(page).getByRole('link', { name: 'Practice', exact: true })).toBeVisible()
+  await account(page).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  expect(logged).toEqual([])
+})
+
 test('a group menu sits above the day line and the page, and opens on hover', async ({ page, errors: _errors }) => {
   await signIn(page)
   await page.setViewportSize({ width: 1280, height: 800 })
