@@ -1,0 +1,50 @@
+# Checklist: AppShell and /settings
+
+Tasks 5 (AppShell, nav, avatar menu, theme switch) and 6 (/settings) of the shadcn foundation plan are checked against this file and against `DESIGN.md` (rules 1, 6, 7, 10, 11 and 12 matter most). Written by the `ui-consistency:finding-patterns` skill. The code wins over this copy: if a line and the code disagree, count again from the code.
+
+Sizing: a set of pages (the shell every signed-in page shares, and the one form page that is its largest consumer), so the whole phase. Bound: `frontend/app` and `frontend/components`, with `components/ui`, `components/magicui` and `app/dev` left out (they are the kit and its gallery, not pages). Theme: `frontend/app/globals.css` (`:root`, dark; `:root[data-theme="light"]`), `frontend/tailwind.config.ts` (token-backed colours, `accent` = neutral hover fill, `azure` = interactive) and `DESIGN.md` at the repo root. Read 2026-11-30.
+
+## AppShell against shell (every signed-in page mounts it) — from AppShell itself, 14 of 14 pages in the bound, read 2026-11-30
+
+Search used for the page counts: `<AppShell` in `frontend/app/**/page.tsx` (14 files: agent, applications, company-intel, dashboard, events, interview, outreach, practice, practice/challenges/[slug], practice/design/[slug], resume-studio, roles/[id], search, settings). `RequireAuth` wraps 13 of those 14 (search is the one without it).
+
+- [ ] page holder — `AppShell` with `{children}` in `.page-wrap`, `narrow` for form-shaped pages (interview and settings: 2 of 14) and `bleed` for the map page — the shared piece, 14 of 14; the props and their behaviour stay exactly as they are
+- [ ] bar — `<header className="topnav">`, sticky at 56px (58 below 700px), hides on scroll down and returns on scroll up, `DayLine` directly under it unless `bleed`; `Tour` mounted when signed in — the shared piece; kept as it is (the brief)
+- [ ] nav groups on desktop — `NavigationMenu` inside `<nav aria-label="Main">`: Overview and Events are plain links, Job hunt and Prep are triggers that open on hover and on click; the current group shows as current (`data-active`, `aria-current` on the link); `data-tour="jobs"` and `data-tour="prep"` stay on the two triggers — the kit's own piece (the brief), against the hand-written `.nav-menu` it replaces
+- [ ] open group panel — sits above page content and above the day line (the viewport's z-index is trapped by the root's `relative z-10`, so check it in the browser, not in the class list) — a lesson from Task 3
+- [ ] phone nav (below 560px) — the brand, one `Button variant="secondary" size="sm"` labelled `Menu`, and the avatar; `Menu` opens a `Sheet` listing every page in the groups it has today (Overview, Job hunt, Prep, Events), closing when a link is followed — as asked (the brief), with DESIGN.md rule 10
+- [ ] account menu — `DropdownMenu`, trigger keeps the class `user-trigger` (specs find it by that), Escape closes it and returns focus to the trigger, items are Profile & goals, Resume studio, Take the tour, Sign out; a long email truncates inside the panel and never widens the page at 375 — as asked (the brief)
+- [ ] theme switch — `ToggleGroup type="single"` with System, Light, Dark; the `lib/theme.ts` calls (`readChoice`, `saveChoice`, `THEME_EVENT`, `THEME_KEY`) are exactly the ones there today; an empty value (clicking the chosen item) is ignored, as `Segmented` ignores it — the shared kit piece, as `Segmented` already does
+- [ ] controls — no `data-variant="default"` button anywhere in the shell: `Menu` is `secondary`, everything else `secondary` or `ghost` (Task 6 asserts the Settings page has exactly one default button); sizes sm 30, default 36, lg 44 and 44 for sm and default below 700px — the kit's rule, DESIGN.md rules 7 and 10
+- [ ] focus — each focusable control repeats its radius under `focus-visible:` and never uses a bare `outline-none` (`ui-kit.rules.spec.ts` bans it) — the kit's rule
+- [ ] words — one word per label: Menu, Close, Overview, Job hunt, Prep, Events, Appearance, System, Light, Dark; chevrons are `<i className="caret" aria-hidden="true" />`, no icon package — DESIGN.md rule 12, the project's own `.caret`
+- [ ] motion — only what marks now: the menu panels may fade or slide in, and nothing runs under `prefers-reduced-motion: reduce`; no idle loop — DESIGN.md rule 11
+- [ ] colour and spacing through the theme: token-backed utility names only (`bg-accent`, `text-muted-foreground`, `border-line-strong`, `bg-popover`), no `dark:`, no raw palette name (`ui-kit.rules.spec.ts` bans both), spacing on the 4px base, white and black overlays as `rgb(var(--hi) / .08)` / `bg-hi/[.08]`, drop shadows scaled by `var(--shade)` — the theme, `CLAUDE.md`
+- [ ] not copied from the old shell: the glider (`.nav-glider`) and its measuring code, the `data-open` panel pattern, the hand-rolled outside-click and Escape handlers, the `menuKeys` arrow handling, and the radiogroup arrow code in `ThemeSwitch` — each is what Radix now does; delete the CSS the old markup used only after grepping every selector across `app`, `components` and `e2e`
+
+Left out on purpose: the brand lockup and the avatar disc (unchanged), the `Sign in` link for a signed-out visitor (unchanged), and the landing page's own nav (`.lp-nav*`, a separate piece on its own tokens).
+
+## /settings against form page in the shell (a labelled form inside `AppShell narrow`) — from settings, 2 members of 8 candidates, read 2026-11-30
+
+Candidates: pages in the bound with a `<form` inside `<AppShell`: applications 2, company-intel 1, events 4, interview 2, practice 1, practice/challenges/[slug] 2, search 1, settings 3 (8 pages). Settings and interview are the only two `narrow` pages and the only two whose body is the form (the others hold lists with a filter or an add-row form), so the family for the page's body is those two; the page's header and its error and success lines are counted over every AppShell page. Searches: `<AppShell narrow`; `day-title|day-h1|ov2-lead`; `form-error`; `success-message`; `primary-button`; `outline-button`; `toggle-row`; `components/ui/(button|input|label|switch|checkbox)` over `app` and `components` outside the kit and `app/dev`.
+
+- [ ] page holder — `<RequireAuth><AppShell narrow>`, the shared pair — RequireAuth on 13 of 14 AppShell pages, `narrow` on 2 of 14
+- [ ] title block — `<header className="day-title">` holding `.day-head` and one `<h1 className="day-h1">` — 13 of 13 page-level titles use `day-title` and `h1.day-h1` (the dashboard has its own greeting). DESIGN.md rule 1 says no helper paragraph under the title, yet 13 of 13 write an `ov2-lead` line: a project habit against the design file, so whether the line stays is Task 6's ruling, not a copy
+- [ ] segmented choice — `Segmented` (on `ToggleGroup`) for "What brings you here", unchanged — the shared piece, settings and onboarding use it (3 files with `PrepTabs`)
+- [ ] fields — a `<label>` that wraps its text, an optional `<small>`, and the control, no separate id — hand-written in 11 files that have a labelled field (the kit's `Label` and `Input` are imported by 0 pages so far, only by `/dev/ui`). The shared kit piece wins for the new field (`Label` + `Input`, a `Switch` or `Checkbox` for the toggles); how each is wired to its label is read from `components/ui` before writing
+- [ ] toggles — `.toggle-row` label with a native checkbox, 3 files (settings, practice, `YourDay`); the kit's `Checkbox` or `Switch` replaces it on this page, with the label still naming it
+- [ ] submit — one `Button` at the default variant for "Save profile" (the single `data-variant="default"` on the page), `disabled` while saving, label changes to "Saving…" — `primary-button` is hand-written in 17 app files and 7 component files; the kit's `Button` wins, 0 pages use it yet
+- [ ] secondary actions — `Button variant="secondary"` for "Change password", "Replace resume" and the like; `variant="destructive"` for "Delete account" and "Delete everything"; `variant="ghost"` for "Cancel" — `outline-button` is hand-written in 11 app files and 14 component files; `text-button` in 20 files; the kit's variants replace them on this page
+- [ ] request failure — `.form-error` with `role="alert"`, under the last field and above the action — the majority, 47 of 61 `className="form-error"` elements carry `role="alert"`, across 34 files. Success is `.success-message`, 5 files, `role="status"` only on the routine's
+- [ ] confirm — `window.confirm` for deleting the account — 9 uses across 5 files, the project's way; a `Dialog` is the kit's piece but changing the confirmation is not Task 6's job unless the plan says so
+- [ ] unsaved state — `usePersistentState` for every field and `settings.dirty`, "You have unsaved changes." as `muted-copy` — kept exactly: `e2e/state-persistence.spec.ts` depends on it
+- [ ] 375px — one column, 16px gutter (`.page-wrap` at 800px and below), controls 44px, nothing scrolls sideways — DESIGN.md rules 9 and 10
+- [ ] not copied from settings: the eyebrows (`Your resume`, `Your account`), the `.card-form` panel look, the sentence-case two-line section titles ("Upload the resume you actually send out.") and the `.upload-trigger` label-as-button — each is the page's own and is for Task 6 to rule on against DESIGN.md rules 1 and 12
+
+## Counting notes
+
+- Counts are over files unless a line says elements. `form-error` appears 66 times in 34 files.
+- No line above is a measured convention for a kit piece: the kit has no instance on a real page yet (no import from `app` or `components` outside the gallery before Task 5), so those lines say "the kit's piece" and name what it replaces rather than give a count.
+- Left out: heading levels of section titles, the `Journey` panel and the `RoutineEditor` (their own components, unchanged by Task 6 unless the plan says so).
+
+Cost: about 25 searches and 15 files opened by this phase, plus `words.md`, `checklist.md` and the `values` skill. Counts are from this session's greps; "about" marks an estimate.

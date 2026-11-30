@@ -69,6 +69,8 @@ const config: Config = {
         'seg-track': token('seg-track'),
         'seg-pill': token('seg-pill'),
         'seg-on': token('seg-on'),
+        // The lit pill in the nav bar and in the theme switch: white at 14% on dark, white with a shadow on light.
+        glider: token('glider'),
         'ink-2': token('ink-2'),
         faint: token('faint'),
         'on-shine': token('on-shine'),
@@ -99,6 +101,7 @@ const config: Config = {
         hairline: 'inset 0 0 0 .5px rgb(var(--hi) / .16)',
         'hairline-strong': 'inset 0 0 0 .5px rgb(var(--hi) / .24)',
         // The same two shadows as .seg and .seg-pill in globals.css.
+        glider: 'var(--glider-shadow)',
         'seg-track': 'inset 0 1px 2px rgb(0 0 0 / calc(.35 * var(--shade)))',
         'seg-pill': 'inset 0 .5px 0 rgba(255,255,255,.18), 0 3px 8px rgb(0 0 0 / calc(.35 * var(--shade)))',
       },

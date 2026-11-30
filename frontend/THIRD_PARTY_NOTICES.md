@@ -2,10 +2,10 @@
 
 ## Opensource UI
 
-The account menu in `components/AppShell.tsx` (and its `.user-*` styles in
-`app/globals.css`) and the segmented control in `components/Segmented.tsx` are
-adapted from components in Opensource UI (https://github.com/bidyut10/opensourceui),
-rewritten without Tailwind for this app's stylesheet.
+The segmented control in `components/Segmented.tsx` is adapted from a component
+in Opensource UI (https://github.com/bidyut10/opensourceui), rewritten without
+Tailwind for this app's stylesheet. (The account menu in `components/AppShell.tsx`
+was adapted from it too, until it moved onto the shadcn/ui menu in `components/ui`.)
 
 MIT License
 

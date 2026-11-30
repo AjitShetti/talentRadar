@@ -1,0 +1,192 @@
+import type { Page, Route } from '@playwright/test'
+import { THEME_KEY } from '../lib/theme'
+import { API_URL, expect, test } from './fixtures'
+
+/**
+ * The shell every signed-in page shares: the nav, the account menu and the theme switch.
+ *
+ * Needs no API and no account (the `account` fixture signs up against the real API, so none of
+ * these tests asks for it). The session is a token and an email seeded into localStorage, and
+ * every call the shell makes to the API (and the /health ping the page opens with) is answered
+ * here, so the suite runs on a machine with nothing on :8000. A call this file does not know is a
+ * 404, which every page reads as an ordinary failure.
+ */
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, content-type',
+  'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE, OPTIONS',
+}
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(body) })
+
+const ROUTINE = { has_routine: false, blocks: [], done_today: [], day: '2026-11-30', tour_seen: true, onboarding_completed: true }
+const BRIEFING = { generated_at: '2026-11-30T04:00:00Z', headline: '', cards: [], hidden_count: 0, stats: {} }
+const OUTREACH = { target: { daily: 5, reached_today: 0 }, conversations_started: 0, due: [], threads: [] }
+
+/** Signs in with a seeded session and answers the calls the shell and the pages these tests visit make. */
+async function signIn(page: Page, email = 'asha@example.com') {
+  await page.addInitScript(([token, address]) => {
+    try {
+      localStorage.setItem('talentradar_token', token)
+      localStorage.setItem('talentradar_email', address)
+    } catch { /* storage blocked */ }
+  }, ['e2e-token', email])
+  await page.route(url => url.href.startsWith(API_URL), route => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    const { pathname } = new URL(request.url())
+    if (pathname === '/health') return json(route, 200, { status: 'ok' })
+    if (pathname === '/api/v1/profile/') return json(route, 200, { onboarding_completed: true, profile: {}, mail_enabled: false })
+    if (pathname === '/api/v1/agent/briefing') return json(route, 200, BRIEFING)
+    if (pathname === '/api/v1/routine') return json(route, 200, ROUTINE)
+    if (pathname === '/api/v1/applications/') return json(route, 200, { applications: [], total: 0 })
+    if (pathname === '/api/v1/outreach') return json(route, 200, OUTREACH)
+    return json(route, 404, { detail: 'Not mocked.' })
+  })
+}
+
+const main = (page: Page) => page.getByRole('navigation', { name: 'Main' })
+const account = (page: Page) => page.getByRole('button', { name: /^Account menu/ })
+
+test.beforeEach(async ({ page }) => {
+  // A dark device, so that "System" and "Light" are two different answers.
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+})
+
+test('desktop groups open and lead to their pages', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/dashboard')
+  await main(page).getByRole('button', { name: 'Job hunt' }).click()
+  await main(page).getByRole('link', { name: /^Applications/ }).click()
+  await expect(page).toHaveURL(/\/applications$/)
+  // Opened again, the group marks the page the user is on.
+  await main(page).getByRole('button', { name: 'Job hunt' }).click()
+  await expect(main(page).getByRole('link', { name: /^Applications/ })).toHaveAttribute('aria-current', 'page')
+})
+
+test('a group menu sits above the day line and the page, and opens on hover', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  await main(page).getByRole('button', { name: 'Prep' }).hover()
+  const link = main(page).getByRole('link', { name: /^Practice/ })
+  await expect(link).toBeVisible()
+  // The link is what the pointer reaches at its own centre: nothing from the page covers the menu.
+  const box = await link.boundingBox()
+  if (!box) throw new Error('the Practice link has no box')
+  const hit = await page.evaluate(([x, y]) => {
+    const el = document.elementFromPoint(x, y)
+    return el?.closest('a')?.getAttribute('href') ?? null
+  }, [box.x + box.width / 2, box.y + box.height / 2])
+  expect(hit).toBe('/practice')
+})
+
+test('phone nav is a Menu sheet', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/applications')
+  const menu = page.getByRole('button', { name: 'Menu', exact: true })
+  await expect(menu).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Job hunt' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Prep' })).toHaveCount(0)
+  await menu.click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toBeVisible()
+  // Every page, grouped as the desktop nav groups them.
+  for (const name of ['Overview', 'Job hunt', 'Prep', 'Events', 'Find roles', 'Applications', 'Outreach', 'Companies', 'Practice', 'Mock interviews']) {
+    await expect(sheet.getByText(name, { exact: true })).toBeVisible()
+  }
+  await sheet.getByRole('link', { name: 'Outreach', exact: true }).click()
+  await expect(page).toHaveURL(/\/outreach$/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
+
+test('avatar menu closes on Escape and returns focus', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  const trigger = account(page)
+  await expect(trigger).toHaveClass(/user-trigger/)
+  await trigger.click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Profile & goals' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(trigger).toBeFocused()
+})
+
+test('the avatar menu can be driven from the keyboard, the theme switch included', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  await account(page).focus()
+  await page.keyboard.press('ArrowDown')
+  const profile = page.getByRole('menuitem', { name: 'Profile & goals' })
+  await expect(profile).toBeFocused()
+  // Up from the first row reaches the theme switch (Radix's own roving focus does not see it), and an arrow there chooses.
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('radio', { name: 'System' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('radio', { name: 'Light' })).toBeFocused()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  // Down comes back to the rows and runs to the last.
+  await page.keyboard.press('ArrowDown')
+  await expect(profile).toBeFocused()
+  for (const name of ['Resume studio', 'Take the tour', 'Sign out']) {
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name })).toBeFocused()
+  }
+})
+
+test('Take the tour opens the tour once the menu has closed, and Skip returns focus to the avatar', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  await account(page).click()
+  await page.getByRole('menuitem', { name: 'Take the tour' }).click()
+  await expect(page.getByRole('menu')).toBeHidden()
+  const tour = page.getByRole('dialog', { name: 'Find roles' })
+  await expect(tour).toBeVisible()
+  await expect(tour).toContainText('1 of 5')
+  await tour.getByRole('button', { name: 'Skip' }).click()
+  await expect(tour).toBeHidden()
+  await expect(account(page)).toBeFocused()
+})
+
+test('a long email does not widen the page at 375', async ({ page, errors: _errors }) => {
+  const email = `${'a'.repeat(48)}@example.com`
+  expect(email).toHaveLength(60)
+  await signIn(page, email)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/applications')
+  await account(page).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(menu).toContainText('aaaaaaaa')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  const box = await menu.boundingBox()
+  if (!box) throw new Error('the menu has no box')
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(375)
+})
+
+test('theme switch sets data-theme and keeps it across a reload', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await account(page).click()
+  await page.getByRole('radio', { name: 'Light' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  expect(await page.evaluate(key => localStorage.getItem(key), THEME_KEY)).toBe('light')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await account(page).click()
+  await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked()
+  await page.getByRole('radio', { name: 'System' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+})
