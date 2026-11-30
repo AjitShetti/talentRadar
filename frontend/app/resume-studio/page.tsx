@@ -457,7 +457,7 @@ export default function ResumeStudioPage() {
 
               <div className="editor-section-list" style={{ marginTop: 10 }}>
                 {sortedSections.map((section, idx) => (
-                  <div key={section.id} className={`editor-section-card${section.visible ? '' : ' hidden'}`}>
+                  <div key={section.id} className={`editor-section-card${section.visible ? '' : ' is-hidden'}`}>
                     <div className="editor-section-head" onClick={() => setExpanded(expanded === section.id ? null : section.id)}>
                       <div className="editor-reorder-btns">
                         <button

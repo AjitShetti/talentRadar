@@ -3,13 +3,14 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import FlapText from '@/components/FlapText'
+import PageSection from '@/components/PageSection'
 import type { InterviewInsights } from '@/components/overview/StrengthsAndGaps'
 import { AgendaItem, api, OutreachHome } from '@/lib/api'
 
 type JourneyData = { analytics: Record<string, number>; agenda: AgendaItem[]; interviews: InterviewInsights | null }
 
 /**
- * "Your journey so far" on Profile & goals: the search in four counts, each a link
+ * The "Journey" section at the end of Settings: the search in four counts, each a link
  * to where it is kept. It reads the dashboard and Outreach itself; without the
  * dashboard it shows nothing, without Outreach the People cell says so.
  */
@@ -31,9 +32,8 @@ export default function Journey() {
   if (!data) return null
   const { analytics, agenda, interviews } = data
 
-  return <section className="ov2-section" aria-labelledby="journey-title">
-    <div className="ov2-head"><h2 id="journey-title">Your journey so far</h2></div>
-    <div className="ov2-ledger">
+  return <PageSection id="journey-title" title="Journey">
+    <div className="ov2-ledger settings-journey">
       <Link href="/applications">
         <span>Applications</span>
         <b><FlapText value={analytics.total_applications ?? 0} /></b>
@@ -58,7 +58,7 @@ export default function Journey() {
           : <><b>—</b><small>No sessions yet. One mock sets your baseline.</small></>}
       </Link>
     </div>
-  </section>
+  </PageSection>
 }
 
 /** The people cell: who is talking, and the referrals and conversations behind it. */

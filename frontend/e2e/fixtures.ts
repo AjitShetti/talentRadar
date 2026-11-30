@@ -40,26 +40,33 @@ const IN_GROUP: Record<string, string> = {
   Practice: 'Prep', 'Mock interviews': 'Prep',
 }
 /** Pages reached from the account menu. */
-const IN_ACCOUNT = ['Profile & goals', 'Resume studio']
+const IN_ACCOUNT = ['Settings', 'Resume studio']
 
-/** Navigate the way a user does — through the top nav or the account menu, a client-side transition. */
+/** The avatar button. Its class, `user-trigger`, is what the specs have always found it by, and it stays. */
+const accountButton = (page: Page) => page.locator('.user-trigger')
+
+/**
+ * Navigate the way a user does — through the top nav or the account menu, a client-side transition.
+ * This is the desktop bar: below 560px the pages sit behind a `Menu` button, which no spec using this helper opens.
+ */
 export async function goTo(page: Page, label: string) {
   if (IN_ACCOUNT.includes(label)) {
-    await page.locator('.user-trigger').click()
+    await accountButton(page).click()
     await page.getByRole('menuitem', { name: label }).click()
     return
   }
+  const nav = page.getByRole('navigation', { name: 'Main' })
   const group = IN_GROUP[label]
   if (group) {
-    await page.locator('.topnav-links').getByRole('button', { name: group }).click()
-    await page.locator('.nav-menu[data-open="true"]').getByRole('link', { name: label }).click()
+    await nav.getByRole('button', { name: group }).click()
+    await nav.getByRole('link', { name: label, exact: true }).click()
     return
   }
-  await page.locator('.topnav-links').getByRole('link', { name: label }).click()
+  await nav.getByRole('link', { name: label, exact: true }).click()
 }
 
 /** Sign out through the account menu. */
 export async function signOutViaMenu(page: Page) {
-  await page.locator('.user-trigger').click()
+  await accountButton(page).click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
 }

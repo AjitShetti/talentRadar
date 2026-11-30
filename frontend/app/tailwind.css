@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Preflight is off (tailwind.config.ts): the hand-written CSS in globals.css is the reset, and
+   turning Preflight on would move every existing page. A component under components/ui puts
+   data-ui on its root, and this gives that element the border defaults Preflight would have. */
+@layer base {
+  [data-ui] {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--line);
+  }
+  /* Preflight also strips the browser's own button face. :where keeps this at zero specificity,
+     so any bg-* or p-* class on a button still wins. */
+  :where(button[data-ui]) {
+    padding: 0;
+    background-color: transparent;
+    background-image: none;
+  }
+}

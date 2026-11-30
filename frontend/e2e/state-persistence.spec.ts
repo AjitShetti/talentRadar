@@ -120,14 +120,14 @@ test('filters, selections and unsaved form edits survive navigation on the other
   await expect(page.locator('.status-tabs').getByRole('button', { name: /^Interview\b/ })).toHaveClass(/selected/)
 
   // Profile: an edit that has not been saved.
-  await goTo(page, 'Profile & goals')
+  await goTo(page, 'Settings')
   const headline = page.getByLabel('Professional headline')
   await expect(headline).toBeVisible()
   await headline.fill('Data engineer, streaming systems')
   await goTo(page, 'Find roles')
-  await goTo(page, 'Profile & goals')
+  await goTo(page, 'Settings')
   await expect(headline).toHaveValue('Data engineer, streaming systems')
-  await expect(page.getByText('You have unsaved changes.')).toBeVisible()
+  await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
 
   // Company intel: the search term.
   await goTo(page, 'Companies')
@@ -166,7 +166,7 @@ test('every page in the app loads without errors', async ({ page, account, error
     ['/applications', /Keep every opportunity moving/],
     ['/interview', /Practise the conversation before it counts/],
     ['/resume-studio', /Build your resume, section by section/],
-    ['/settings', /Set the direction of your search/],
+    ['/settings', /^Settings$/],
     ['/company-intel', /Who is building in Bengaluru/],
     ['/onboarding', /Let.s get to know you/],
     ['/agent', /./],

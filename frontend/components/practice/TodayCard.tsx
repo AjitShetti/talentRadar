@@ -105,7 +105,7 @@ export default function TodayCard({ today, error, busy, act }: Props) {
     {today && !question && !design && <div className="empty-state"><h2>The question list is not loaded yet.</h2></div>}
 
     {today && <div className="pr-links">
-      {today.track === 'general' && (question || design) && <Link href="/settings">Add a target role in Profile &amp; goals to tune picks →</Link>}
+      {today.track === 'general' && (question || design) && <Link href="/settings">Add a target role in Settings to tune picks →</Link>}
       {question && dailyHref && <a href={dailyHref} {...EXTERNAL_LINK_PROPS}>LeetCode&apos;s own daily is on their problem set ↗</a>}
     </div>}
   </section>

@@ -101,6 +101,9 @@ async def test_no_resume_asks_for_one(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result["status"] == "no_resume"
     assert result["items"] == []
     assert "Upload your resume" in result["headline"]
+    # The page it points at is titled Settings (it used to be called Profile & Goals).
+    assert "in Settings" in result["headline"]
+    assert "Profile & Goals" not in result["headline"]
 
 
 async def test_no_target_roles_asks_for_one(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,6 +111,8 @@ async def test_no_target_roles_asks_for_one(monkeypatch: pytest.MonkeyPatch) -> 
     result = await career.target_role_readiness(user_id="u2")
     assert result["status"] == "no_target_roles"
     assert "target role" in result["headline"]
+    assert "in Settings" in result["headline"]
+    assert "Profile & Goals" not in result["headline"]
 
 
 async def test_missing_prerequisites_never_call_the_llm(monkeypatch: pytest.MonkeyPatch) -> None:

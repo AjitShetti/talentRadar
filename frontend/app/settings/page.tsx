@@ -1,12 +1,21 @@
 'use client'
 
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react'
+import { ChangeEvent, FormEvent, ReactNode, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
+import PageSection from '@/components/PageSection'
 import Journey from '@/components/overview/Journey'
 import RequireAuth from '@/components/RequireAuth'
 import RoutineEditor from '@/components/RoutineEditor'
 import Segmented from '@/components/Segmented'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
 import { api, currentEmail } from '@/lib/api'
 import { publishRoutine } from '@/lib/day-line'
 import { INDIAN_CITIES } from '@/lib/filters'
@@ -23,6 +32,29 @@ function formatDate(iso: string | null) {
   }
 }
 
+/** What deleting takes with it. A safety statement, so it is said both beside the button and in the dialog that asks. */
+const DELETE_WARNING = 'Removes your profile, resume, tracker, interviews, outreach, saved events and practice. This cannot be undone.'
+
+/** A label above its field, tied to it by `id`. */
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return <div className="grid content-start gap-2">
+    <Label htmlFor={id}>{label}</Label>
+    {children}
+  </div>
+}
+
+/**
+ * A switch or a checkbox with its words. The label is the row: it is the tap target (44px) and takes the
+ * click. The control is centred in a slot as wide as the Switch (42px), so the words of every row start at the same x
+ * and the checkbox sits under the switch's centre.
+ */
+function ToggleRow({ label, children }: { label: string; children: ReactNode }) {
+  return <Label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-foreground">
+    <span className="flex w-[42px] shrink-0 items-center justify-center">{children}</span>
+    {label}
+  </Label>
+}
+
 export default function SettingsPage() {
   // Fields are persisted, and marked dirty on the first edit, so edits made
   // before a visit to another page are still here — not overwritten by the
@@ -35,24 +67,25 @@ export default function SettingsPage() {
   const [skills, setSkills] = usePersistentState('settings.skills', '')
   const [remote, setRemote] = usePersistentState('settings.remote', false)
   const [digest, setDigest] = usePersistentState('settings.digest', false)
-  // Offered only when this server can send mail; without it the box would promise nothing.
+  // Offered only when this server can send mail; without it the switch would promise nothing.
   const [mailEnabled, setMailEnabled] = useState(false)
   // A goal sentence written some other way is left as it is until the user picks one here.
   const [goal, setGoal] = usePersistentState<Goal | ''>('settings.goal', '')
   const [dirty, setDirty] = usePersistentState('settings.dirty', false)
-  const edit = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setDirty(true) }
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState(''); const [error, setError] = useState('')
+  // An edit makes the last "Saved." untrue, so it goes.
+  const edit = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setDirty(true); setMessage('') }
 
   const [resumeName, setResumeName] = useState<string | null>(null)
   const [resumeSavedAt, setResumeSavedAt] = useState<string | null>(null)
   const [extracting, setExtracting] = useState(false)
   const [resumeError, setResumeError] = useState('')
+  const resumeInput = useRef<HTMLInputElement>(null)
 
   // The routine has its own form and its own save, apart from the profile's.
   const [routine, setRoutine] = useState<Routine | null>(null)
   const [routineError, setRoutineError] = useState('')
-  const [routineSaved, setRoutineSaved] = useState(false)
 
   useEffect(() => {
     api.routine.get().then(setRoutine).catch(() => setRoutineError('Could not load your routine.'))
@@ -61,7 +94,7 @@ export default function SettingsPage() {
     // below, so it is loaded and replaced right here alongside them.
     api.resumes.me().then(saved => {
       if (saved) { setResumeName(saved.filename); setResumeSavedAt(saved.updated_at) }
-    }).catch(() => {})
+    }).catch(() => setResumeError('Could not load your resume.'))
 
     api.profile.get().then(result => {
       setMailEnabled(Boolean(result.mail_enabled))
@@ -78,11 +111,6 @@ export default function SettingsPage() {
       setGoal(goalFromSentence(profile.career_goals) ?? '')
     }).catch(err => setError(err instanceof Error ? err.message : 'Could not load profile.'))
   }, [])
-
-  function routineSavedAs(saved: Routine) {
-    publishRoutine(saved, currentEmail())
-    setRoutineSaved(true)
-  }
 
   function list(value: string) { return value.split(',').map(v => v.trim()).filter(Boolean) }
 
@@ -121,7 +149,7 @@ export default function SettingsPage() {
         ...(goal ? { career_goals: GOALS.find(g => g.value === goal)?.sentence } : {}),
       })
       setDirty(false)
-      setMessage('Profile saved. Your job search filters now start from these defaults.')
+      setMessage('Saved.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save profile.')
     } finally {
@@ -132,62 +160,79 @@ export default function SettingsPage() {
   return <RequireAuth><AppShell narrow>
     <header className="day-title">
       <div className="day-head">
-        <h1 className="day-h1">Set the direction of your search.</h1>
+        {/* Rule 5's page title (28–32px, w600). `.day-h1` is wider than that and is shared by pages not yet moved. */}
+        <h1 className="m-0 font-display text-[28px] font-semibold leading-[1.15] min-[700px]:text-[32px]">Settings</h1>
       </div>
-      <p className="ov2-lead">These pre-fill your search. Add a resume and the Overview shows what&apos;s missing.</p>
     </header>
 
-    <div className="settings-journey"><Journey /></div>
-    <form className="card-form settings-form" onSubmit={save}>
-      <div className="field-group">
-        <span>What brings you here</span>
-        <Segmented label="What brings you here" options={GOALS.map(g => ({ value: g.value, label: g.title }))} value={goal || 'both'} onChange={edit(setGoal)} />
-      </div>
-      <label>Full name<input value={name} onChange={e => edit(setName)(e.target.value)} /></label>
-      <label>Professional headline<input value={headline} onChange={e => edit(setHeadline)(e.target.value)} placeholder="e.g. Product designer focused on fintech" /></label>
-      <label>Target roles <small>Separate with commas</small><input value={roles} onChange={e => edit(setRoles)(e.target.value)} placeholder="Product Designer, UX Researcher" /></label>
-      <label>Preferred locations <small>Separate with commas — the first one pre-fills your search. Jobs cover all of India; Companies and Events are Bengaluru only for now.</small>
-        <input list="settings-cities" value={locations} onChange={e => edit(setLocations)(e.target.value)} placeholder="Bengaluru, Remote" />
-        <datalist id="settings-cities">{INDIAN_CITIES.map(city => <option key={city} value={city} />)}</datalist>
-      </label>
-      <label>Years of experience <small>Sets the default experience filter in job search</small>
-        <input type="number" min={0} max={60} step={0.5} value={years} onChange={e => edit(setYears)(e.target.value)} placeholder="e.g. 4" />
-      </label>
-      <label>Skills <small>Separate with commas</small><input value={skills} onChange={e => edit(setSkills)(e.target.value)} placeholder="Figma, User research, Systems thinking" /></label>
-      <label className="toggle-row"><input type="checkbox" checked={remote} onChange={e => edit(setRemote)(e.target.checked)} /> Prefer remote opportunities</label>
-      {mailEnabled && <label className="toggle-row"><input type="checkbox" checked={digest} onChange={e => edit(setDigest)(e.target.checked)} /> Email me my day plan each morning <small>Around 07:00 IST, only on days there is something to do</small></label>}
-      {dirty && !saving && <p className="muted-copy">You have unsaved changes.</p>}
-      {error && <p className="form-error">{error}</p>}
-      {message && <p className="success-message">{message}</p>}
-      <button type="submit" className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
-    </form>
+    <div className="grid gap-6">
+      <PageSection id="settings-profile" title="Profile" first>
+        <form className="grid gap-5" onSubmit={save}>
+          <div className="grid justify-items-start gap-2 max-[699px]:[&_.seg-item]:min-h-11">
+            <Label asChild><span>What brings you here</span></Label>
+            <Segmented label="What brings you here" options={GOALS.map(g => ({ value: g.value, label: g.title }))} value={goal || 'both'} onChange={edit(setGoal)} />
+          </div>
+          <div className="grid gap-x-4 gap-y-5 min-[700px]:grid-cols-2">
+            <Field id="settings-name" label="Full name">
+              <Input id="settings-name" autoComplete="name" value={name} onChange={e => edit(setName)(e.target.value)} />
+            </Field>
+            <Field id="settings-headline" label="Professional headline">
+              <Input id="settings-headline" autoComplete="off" value={headline} onChange={e => edit(setHeadline)(e.target.value)} placeholder="e.g. Product designer focused on fintech" />
+            </Field>
+            <Field id="settings-roles" label="Target roles">
+              <Input id="settings-roles" autoComplete="off" value={roles} onChange={e => edit(setRoles)(e.target.value)} placeholder="Product Designer, UX Researcher" />
+            </Field>
+            <Field id="settings-locations" label="Preferred locations">
+              <Input id="settings-locations" autoComplete="off" list="settings-cities" value={locations} onChange={e => edit(setLocations)(e.target.value)} placeholder="Bengaluru, Remote" />
+              <datalist id="settings-cities">{INDIAN_CITIES.map(city => <option key={city} value={city} />)}</datalist>
+            </Field>
+            <Field id="settings-years" label="Years of experience">
+              <Input id="settings-years" autoComplete="off" type="number" min={0} max={60} step={0.5} value={years} onChange={e => edit(setYears)(e.target.value)} placeholder="e.g. 4" />
+            </Field>
+            <Field id="settings-skills" label="Skills">
+              <Input id="settings-skills" autoComplete="off" value={skills} onChange={e => edit(setSkills)(e.target.value)} placeholder="Figma, User research, Systems thinking" />
+            </Field>
+          </div>
+          <div className="grid">
+            <ToggleRow label="Prefer remote opportunities">
+              <Checkbox checked={remote} onCheckedChange={checked => edit(setRemote)(checked === true)} />
+            </ToggleRow>
+            {mailEnabled && <ToggleRow label="Morning email">
+              <Switch checked={digest} onCheckedChange={edit(setDigest)} />
+            </ToggleRow>}
+          </div>
+          {error && <p className="form-error m-0" role="alert">{error}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+            {dirty && !saving && <Badge variant="warning">Unsaved</Badge>}
+            {message && <p className="success-message m-0" role="status">{message}</p>}
+          </div>
+        </form>
+      </PageSection>
 
-    <section className="card-form routine-card">
-      <h2>Daily routine</h2>
-      <p className="muted-copy">What each part of your day is for. It shows on the line under the menu.</p>
-      {routineError && <p className="form-error" role="alert">{routineError}</p>}
-      {routine && <div onInput={() => setRoutineSaved(false)} onClick={() => setRoutineSaved(false)}>
-        <RoutineEditor initial={routine.blocks} onSaved={routineSavedAs} />
-      </div>}
-      {routineSaved && <p className="success-message" role="status">Saved.</p>}
-    </section>
+      <PageSection id="settings-day" title="Day">
+        {routineError && <p className="form-error m-0" role="alert">{routineError}</p>}
+        {routine && <RoutineEditor initial={routine.blocks} onSaved={saved => publishRoutine(saved, currentEmail())} />}
+      </PageSection>
 
-    <section className="card-form resume-goals-card">
-      <p className="eyebrow">Your resume</p>
-      <h2>Upload the resume you actually send out.</h2>
-      <p className="muted-copy">We compare it against the target roles above and surface the two or three skills those roles ask for that your resume doesn&apos;t show yet — or, if it already covers them, how to make it read stronger.</p>
-      {resumeName && <p className="resume-status">Using <strong>{resumeName}</strong>{resumeSavedAt ? ` · saved ${formatDate(resumeSavedAt)}` : ''}</p>}
-      <div className="resume-upload">
-        <label htmlFor="profile-resume" className="outline-button upload-trigger">
-          {extracting ? 'Reading file…' : resumeName ? 'Replace resume' : 'Upload PDF or DOCX'}
-        </label>
-        <input id="profile-resume" type="file" accept=".pdf,.docx,.txt" className="file-input" onChange={handleResume} />
-        {!resumeName && !extracting && <small className="upload-hint">PDF, DOCX or TXT · saved to your account</small>}
-      </div>
-      {resumeError && <p className="form-error">{resumeError}</p>}
-    </section>
+      <PageSection id="settings-resume" title="Resume">
+        {resumeError && <p className="form-error m-0" role="alert">{resumeError}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          {resumeName && <div className="grid min-w-0 gap-1">
+            {resumeSavedAt && <p className="m-0 text-[13px] text-faint">Saved {formatDate(resumeSavedAt)}</p>}
+            <p className="m-0 break-words text-[15px] font-semibold leading-[1.3] text-foreground">{resumeName}</p>
+          </div>}
+          <Button type="button" variant="secondary" disabled={extracting} onClick={() => resumeInput.current?.click()}>
+            {extracting ? 'Reading…' : resumeName ? 'Replace resume' : 'Upload resume'}
+          </Button>
+          <input ref={resumeInput} type="file" accept=".pdf,.docx,.txt" hidden aria-label="Resume file" onChange={handleResume} />
+        </div>
+      </PageSection>
 
-    <AccountSection />
+      <AccountSection />
+
+      <Journey />
+    </div>
   </AppShell></RequireAuth>
 }
 
@@ -198,6 +243,16 @@ function AccountSection() {
   const [pwBusy, setPwBusy] = useState(false); const [pwMessage, setPwMessage] = useState(''); const [pwError, setPwError] = useState('')
   const [deleting, setDeleting] = useState(false); const [confirmPassword, setConfirmPassword] = useState('')
   const [delBusy, setDelBusy] = useState(false); const [delError, setDelError] = useState('')
+  const deletePassword = useRef<HTMLInputElement>(null)
+
+  // Submitting disables the button that had focus, and focus falls to the page behind: after a refusal it
+  // goes back to the password, which is what is retyped.
+  useEffect(() => {
+    if (!delBusy && delError) deletePassword.current?.focus()
+  }, [delBusy, delError])
+
+  // An edit makes the last "Password changed." untrue, as it does the profile's and the routine's "Saved.".
+  const editPassword = (set: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => { set(e.target.value); setPwMessage('') }
 
   async function changePassword(e: FormEvent) {
     e.preventDefault()
@@ -217,7 +272,6 @@ function AccountSection() {
 
   async function deleteAccount(e: FormEvent) {
     e.preventDefault()
-    if (!window.confirm('Delete your account and everything in it? This cannot be undone.')) return
     setDelError(''); setDelBusy(true)
     try {
       await api.auth.deleteAccount(confirmPassword)
@@ -228,29 +282,58 @@ function AccountSection() {
     }
   }
 
-  return <section className="card-form resume-goals-card">
-    <p className="eyebrow">Your account</p>
-    <h2>Change your password.</h2>
-    <form onSubmit={changePassword}>
-      <label>Current password<input type="password" autoComplete="current-password" required value={current} onChange={e => setCurrent(e.target.value)} /></label>
-      <label>New password<input type="password" autoComplete="new-password" minLength={8} required value={next} onChange={e => setNext(e.target.value)} placeholder="At least 8 characters" /></label>
-      <label>Repeat the new password<input type="password" autoComplete="new-password" required value={repeat} onChange={e => setRepeat(e.target.value)} /></label>
-      {pwError && <p className="form-error" role="alert">{pwError}</p>}
-      {pwMessage && <p className="success-message">{pwMessage}</p>}
-      <button type="submit" className="outline-button" disabled={pwBusy}>{pwBusy ? 'Changing…' : 'Change password'}</button>
+  // Closing the dialog forgets what was typed in it. While the request is out it stays open.
+  function setDialogOpen(open: boolean) {
+    if (delBusy) return
+    setDeleting(open)
+    if (!open) { setConfirmPassword(''); setDelError('') }
+  }
+
+  return <PageSection id="settings-account" title="Account">
+    <form className="grid max-w-sm gap-5" onSubmit={changePassword}>
+      <Field id="account-current" label="Current password">
+        <Input id="account-current" type="password" autoComplete="current-password" required value={current} onChange={editPassword(setCurrent)} />
+      </Field>
+      <Field id="account-new" label="New password">
+        <Input id="account-new" type="password" autoComplete="new-password" minLength={8} required value={next} onChange={editPassword(setNext)} placeholder="At least 8 characters" />
+      </Field>
+      <Field id="account-repeat" label="Repeat the new password">
+        <Input id="account-repeat" type="password" autoComplete="new-password" required value={repeat} onChange={editPassword(setRepeat)} />
+      </Field>
+      {pwError && <p className="form-error m-0" role="alert">{pwError}</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="secondary" disabled={pwBusy}>{pwBusy ? 'Changing…' : 'Change password'}</Button>
+        {pwMessage && <p className="success-message m-0" role="status">{pwMessage}</p>}
+      </div>
     </form>
 
-    <h2 className="account-delete-title">Delete your account.</h2>
-    <p className="muted-copy">Removes your profile, resume, tracker, interviews, outreach, saved events and practice. This cannot be undone.</p>
-    {!deleting
-      ? <button type="button" className="outline-button danger-outline" onClick={() => setDeleting(true)}>Delete account</button>
-      : <form onSubmit={deleteAccount}>
-          <label>Your password, to confirm<input type="password" autoComplete="current-password" required autoFocus value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} /></label>
-          {delError && <p className="form-error" role="alert">{delError}</p>}
-          <div className="account-delete-actions">
-            <button type="button" className="text-button" onClick={() => { setDeleting(false); setConfirmPassword(''); setDelError('') }}>Cancel</button>
-            <button type="submit" className="outline-button danger-outline" disabled={delBusy}>{delBusy ? 'Deleting…' : 'Delete everything'}</button>
-          </div>
-        </form>}
-  </section>
+    <Separator className="bg-line-soft" />
+
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <p className="m-0 max-w-[520px] text-sm leading-5 text-muted-foreground">{DELETE_WARNING}</p>
+      <Dialog open={deleting} onOpenChange={setDialogOpen}>
+        <DialogTrigger asChild>
+          <Button type="button" variant="destructive">Delete account</Button>
+        </DialogTrigger>
+        <DialogContent closeDisabled={delBusy}>
+          <DialogHeader>
+            <DialogTitle>Delete account</DialogTitle>
+            <DialogDescription>{DELETE_WARNING}</DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-4" onSubmit={deleteAccount}>
+            <Field id="delete-password" label="Password">
+              <Input id="delete-password" ref={deletePassword} type="password" autoComplete="current-password" required autoFocus value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
+            </Field>
+            {delError && <p className="form-error m-0" role="alert">{delError}</p>}
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" size="sm" disabled={delBusy}>Cancel</Button>
+              </DialogClose>
+              <Button type="submit" variant="destructive" size="sm" disabled={delBusy}>{delBusy ? 'Deleting…' : 'Delete everything'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  </PageSection>
 }

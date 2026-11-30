@@ -1,4 +1,11 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import './tailwind.css';
+
+/* tailwind.css is imported above, not from layout.tsx. Two files imported from a layout are ordered by
+   the bundler, and `next dev` and `next build` order them differently. postcss-import (postcss.config.js)
+   inlines this @import before Tailwind runs, so tailwind.css is the top of this one stylesheet in both,
+   and a tie between a utility class and a rule below goes to the rule. It stays under the font import
+   because an @import after any other rule is ignored. */
 
 /* ══════════════════════════════════════════════════════════════════════════
    TalentRadar — dark, the way Apple does dark.
@@ -87,6 +94,7 @@
      every translucent overlay (rgb(var(--hi) / .08)): white on black, black on
      light. --shade scales every drop shadow, which reads much heavier on light. */
   --hi:255 255 255;
+  --scrim:rgba(0,0,0,.6);
   --shade:1;
   --nav-bg:rgba(0,0,0,.72);
   --glider:rgba(255,255,255,.14);
@@ -165,6 +173,7 @@
   --shadow-pop:0 0 0 .5px rgba(0,0,0,.08),0 24px 50px -16px rgba(0,0,0,.28),0 6px 16px -8px rgba(0,0,0,.12);
 
   --hi:0 0 0;
+  --scrim:rgba(0,0,0,.4);
   --shade:.4;
   --nav-bg:rgba(245,245,247,.8);
   --glider:#FFFFFF;
@@ -212,70 +221,18 @@ a{text-decoration:none;color:inherit}
 .brand-wordmark{height:calc(var(--brand-size) * .65);aspect-ratio:724/104;flex:none;fill:var(--ink)}
 .eyebrow{font:600 12px var(--font-text);letter-spacing:-.005em;color:var(--faint)}
 
-/* The centre group: a pill track with one indicator that glides to the active item. */
-.topnav-links{position:relative;display:flex;align-items:center;gap:2px;padding:4px;border-radius:var(--r-pill);background:rgb(var(--hi) / .06);box-shadow:inset 0 0 0 .5px rgb(var(--hi) / .1)}
-.nav-glider{position:absolute;top:4px;bottom:4px;left:0;border-radius:var(--r-pill);background:var(--glider);box-shadow:var(--glider-shadow);transition:transform .45s var(--ease-out),width .45s var(--ease-out),opacity .2s;pointer-events:none}
-.nav-item{position:relative;z-index:1;display:flex;align-items:center;gap:6px;color:var(--muted);padding:7px 14px;border-radius:var(--r-pill);font:500 13px var(--font-text);letter-spacing:-.01em;white-space:nowrap;background:transparent;transition:color .2s var(--ease-out)}
-.nav-item:hover,.nav-item[aria-expanded="true"]{color:var(--ink)}
-.nav-item.active{color:var(--ink)}
-.nav-item .nav-chev{opacity:.6;transition:transform .3s var(--ease-out),opacity .2s}
-.nav-item[aria-expanded="true"] .nav-chev{transform:rotate(180deg);opacity:1}
-.nav-group{position:relative}
-
-/* Group menu: a glass panel that settles in from slightly above, small and soft. */
-.nav-menu{position:absolute;top:calc(100% + 12px);left:50%;z-index:70;width:320px;padding:6px;border-radius:var(--r-lg);background:var(--glass-strong);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--shadow-pop);transform-origin:top center;transform:translateX(-50%) translateY(-4px) scale(.96);opacity:0;filter:blur(3px);visibility:hidden;transition:transform .3s var(--ease-out),opacity .2s var(--ease-out),filter .3s var(--ease-out),visibility 0s linear .3s}
-.nav-menu[data-open="true"]{transform:translateX(-50%) translateY(0) scale(1);opacity:1;filter:blur(0);visibility:visible;transition:transform .3s var(--ease-out),opacity .2s var(--ease-out),filter .3s var(--ease-out),visibility 0s}
-.nav-menu-item{display:block;padding:9px 10px;border-radius:var(--r-md);color:var(--ink);transition:background .15s}
-.nav-menu-item:hover,.nav-menu-item:focus-visible{background:rgb(var(--hi) / .08);outline:none}
-.nav-menu-item[data-active="true"] strong{color:var(--accent-dark)}
-.nav-menu-item strong{display:block;font:500 13.5px var(--font-text);letter-spacing:-.01em}
-.nav-menu-item small{display:block;margin-top:2px;font-size:12px;color:var(--faint);line-height:1.35}
-
 .top-actions{display:flex;align-items:center;gap:14px;flex-shrink:0;justify-self:end}
 
-/* Account menu — adapted from Opensource UI's User Menu (MIT, see THIRD_PARTY_NOTICES.md), dark. */
-.user-menu{position:relative}
-.user-trigger{display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 12px 0 4px;border-radius:var(--r-pill);background:rgb(var(--hi) / .06);box-shadow:inset 0 0 0 .5px rgb(var(--hi) / .12);color:var(--ink);transition:background .2s,box-shadow .2s,transform .2s var(--ease-spring)}
-.user-trigger:hover{background:rgb(var(--hi) / .1)}
-.user-trigger:active{transform:scale(.97)}
-.user-trigger[aria-expanded="true"]{box-shadow:inset 0 0 0 .5px rgb(var(--hi) / .24)}
-.user-trigger .user-name{font:500 13px var(--font-text);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .caret{display:inline-block;flex:none;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:4px solid currentColor}
-.user-trigger .caret{color:var(--faint);transition:transform .3s var(--ease-out)}
-.user-trigger[aria-expanded="true"] .caret{transform:rotate(180deg)}
-.user-trigger:hover:not([aria-expanded="true"]) .caret{transform:translateY(1px)}
 .platform-picker>summary .caret{color:var(--faint);transition:transform .15s}
 .platform-picker[open]>summary .caret{transform:rotate(180deg)}
-.top-avatar{display:grid;place-items:center;flex-shrink:0;width:32px;height:32px;border-radius:50%;background:var(--avatar-bg);color:var(--ink);box-shadow:inset 0 0 0 1.5px rgb(var(--hi) / .14);font:600 12px var(--font-text);letter-spacing:0}
-.user-panel{position:absolute;top:calc(100% + 10px);right:0;z-index:70;width:264px;padding:4px;border-radius:var(--r-lg);background:var(--glass-strong);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--shadow-pop);transform-origin:top right;transform:translateY(-4px) scale(.96);opacity:0;filter:blur(3px);visibility:hidden;transition:transform .3s var(--ease-out),opacity .2s var(--ease-out),filter .3s var(--ease-out),visibility 0s linear .3s}
-.user-panel[data-open="true"]{transform:none;opacity:1;filter:blur(0);visibility:visible;transition:transform .3s var(--ease-out),opacity .2s var(--ease-out),filter .3s var(--ease-out),visibility 0s}
-.user-head{display:flex;align-items:center;gap:10px;padding:10px 10px 12px}
-.user-head .top-avatar{width:38px;height:38px;font-size:13px}
-.user-head strong{display:block;font:600 14px var(--font-text)}
-.user-head small{display:block;margin-top:2px;font-size:12px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
-.user-item{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:9px 10px;border-radius:10px;background:transparent;color:var(--ink-2);font:500 13px var(--font-text);text-align:left;transition:background .15s,color .15s}
-.user-item>span{display:flex;align-items:center;gap:10px}
-.user-item:hover,.user-item:focus-visible{background:rgb(var(--hi) / .08);color:var(--ink);outline:none}
-.user-item kbd{font:500 11.5px var(--font-mono);color:var(--faint)}
-.user-item[data-danger="true"]{color:var(--danger)}
-.user-item[data-danger="true"]:hover{background:var(--danger-soft);color:var(--danger)}
-.user-sep{height:1px;margin:4px 6px;border:0;background:var(--line-soft)}
-.user-label{padding:6px 10px;font:600 12px var(--font-text);color:var(--faint)}
 
-/* Appearance: System / Light / Dark (components/ThemeSwitch.tsx), the nav's glider in miniature. */
-.theme-switch{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin:0 6px 6px;padding:3px;border-radius:var(--r-pill);background:rgb(var(--hi) / .06);box-shadow:inset 0 0 0 .5px rgb(var(--hi) / .1)}
-.theme-switch-glider{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 10px) / 3);border-radius:var(--r-pill);background:var(--glider);box-shadow:var(--glider-shadow);transform:translateX(calc(var(--i) * (100% + 2px)));transition:transform .4s var(--ease-out);pointer-events:none}
-.theme-switch button{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:5px;height:30px;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:500 12px var(--font-text);transition:color .2s}
-.theme-switch button:hover,.theme-switch button[aria-checked="true"]{color:var(--ink)}
-@media (prefers-reduced-motion: reduce){.theme-switch-glider{transition:none}}
 .small-link{font-size:13px;color:var(--accent-dark);font-weight:500}
 
 .main-content{flex:1;min-width:0}
 
-@media(max-width:900px){.topnav{grid-template-columns:auto 1fr auto;gap:10px;padding:0 14px}.brand .brand-wordmark{display:none}.topnav-links{justify-self:center}.nav-item{padding:7px 11px;font-size:12.5px}.user-trigger .user-name{display:none}.user-trigger{padding:0 8px 0 4px}}
-.nav-label-short{display:none}
-@media(max-width:560px){.nav-item .nav-label-long{display:none}.nav-item .nav-label-short{display:inline}.nav-item{padding:7px 9px}.nav-menu{position:fixed;top:calc(var(--nav-h) + 8px);left:12px;right:12px;width:auto;transform:translateY(-4px) scale(.96)}.nav-menu[data-open="true"]{transform:none}}
-@media(max-width:400px){.topnav{gap:6px;padding:0 10px}.topnav-links{padding:3px}.nav-item{padding:7px 8px;gap:3px}.user-trigger{padding:0 4px}}
+@media(max-width:900px){.topnav{grid-template-columns:auto 1fr auto;gap:10px;padding:0 14px}.brand .brand-wordmark{display:none}}
+@media(max-width:400px){.topnav{gap:6px;padding:0 10px}}
 
 .content-wrap{max-width:1260px;margin:0 auto;padding:43px 42px 50px}
 .eyebrow{margin:0 0 10px}
@@ -487,7 +444,6 @@ label:has(+ .file-input:disabled){opacity:.55;cursor:default}
 .card-form .primary-button{margin-top:20px}
 .toggle-row{flex-direction:row!important;align-items:center;gap:9px!important}
 .toggle-row input{width:auto}
-.settings-form{margin-bottom:44px}
 
 /* ── Search ──────────────────────────────────────────────────────────────── */
 .search-form{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 10px 9px 14px;display:flex;align-items:center;gap:10px;margin-bottom:0;box-shadow:0 6px 18px rgb(0 0 0 / calc(.3 * var(--shade)))}
@@ -755,11 +711,8 @@ label:has(+ .file-input:disabled){opacity:.55;cursor:default}
 .result-panel{min-height:0}
 .result-empty{min-height:300px}
 .generated-copy{font:12px/1.6 var(--font-label);white-space:pre-wrap;word-break:break-word;color:var(--ink);margin:13px 0 0;max-height:470px;overflow:auto}
-.resume-upload{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .upload-trigger{width:auto;cursor:pointer}
-.card-form label.upload-trigger{display:inline-flex;flex-direction:row;padding:10px 18px;color:var(--ink);font:500 13.5px var(--font-text)}
 .setup-section{margin-bottom:22px}
-.resume-status{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--success-dark);background:var(--success-soft);border:1px solid var(--success-border);padding:8px 10px;border-radius:10px;margin:8px 0}
 .job-picker{width:100%;margin-bottom:10px}
 .resume-text-area{min-height:120px!important}
 .prepare-hint{margin-top:10px;text-align:center}
@@ -1127,17 +1080,10 @@ details.voice-transcript>summary::-webkit-details-marker{display:none}
 .weak-moment small{font:11px var(--font-label);color:var(--faint);text-transform:capitalize}
 @media(max-width:800px){.insight-split{grid-template-columns:1fr;gap:22px}.trend-bars{display:none}}
 
-/* Resume upload in Profile & Goals / onboarding + the dashboard's skill-focus panel */
-.resume-goals-card,.routine-card{max-width:600px;border-top:1px solid var(--line-soft);padding-top:30px}
-.routine-card{margin-bottom:44px}
-.resume-goals-card h2,.routine-card h2{font:600 18px var(--font-display);margin:8px 0 8px;letter-spacing:-.4px}
-.resume-goals-card .muted-copy,.routine-card .muted-copy{margin:0 0 16px}
-.resume-goals-card .account-delete-title{margin-top:30px}
-.account-delete-actions{display:flex;gap:12px;align-items:center;justify-content:flex-end}
+/* Resume upload in onboarding + the dashboard's skill-focus panel */
 .onboarding-resume{border-top:1px solid var(--line-soft);padding:17px 0;margin-bottom:0}
 .field-label{display:block;font:600 11.5px var(--font-display);letter-spacing:-.005em;color:var(--faint);margin-bottom:9px}
 .field-label small{display:block;font:400 11px var(--font-text);letter-spacing:0;text-transform:none;color:var(--muted);margin-top:5px}
-.upload-hint{font-size:11px;color:var(--muted)}
 .focus-headline{font-size:12px;line-height:1.6;color:var(--ink);margin:0 0 4px}
 .focus-cta{width:auto;margin-top:14px;cursor:pointer}
 .focus-source{font-size:11px;color:var(--faint);margin:12px 0 0}
@@ -1303,7 +1249,7 @@ body{position:relative}
 .editor-section-title{flex:1;min-width:0}
 .editor-section-title strong{display:block;font:600 14px var(--font-display);letter-spacing:-.2px;color:var(--ink)}
 .editor-section-title span{display:block;font:11px var(--font-label);letter-spacing:.5px;color:var(--faint);margin-top:3px}
-.editor-section-card.hidden .editor-section-title strong{color:var(--faint)}
+.editor-section-card.is-hidden .editor-section-title strong{color:var(--faint)}
 .editor-icon-btn{background:transparent;color:var(--muted);padding:5px 7px;font:500 12px var(--font-text);border-radius:10px;display:inline-flex;align-items:center;justify-content:center;transition:color .15s,background .15s}
 .editor-icon-btn:hover{color:var(--accent-dark);background:var(--accent-soft)}
 .editor-icon-btn:disabled{opacity:.35;cursor:default;background:transparent;color:var(--muted)}
@@ -2331,8 +2277,6 @@ p.pack-hint{margin:8px 0 0}
 .auth-form input:hover,.card-form input:hover{background:var(--field-hover)}
 .auth-form input:focus,.card-form input:focus,.resume-form input:focus,.resume-form textarea:focus,.select-grid select:focus,.job-picker:focus,.card-form select:focus,.card-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-ring);outline:none}
 .auth-form label,.card-form label,.resume-form label,.select-grid label{font:500 13px var(--font-text);color:var(--ink-2);border-top:0;padding:10px 0}
-/* A field whose control is not an input (a segmented choice): laid out like a form label. */
-.card-form .field-group{display:flex;flex-direction:column;gap:8px;font:500 13px var(--font-text);color:var(--ink-2);padding:10px 0}
 input::placeholder,textarea::placeholder{color:var(--placeholder)}
 input[type=checkbox]{accent-color:var(--accent)}
 
@@ -2573,9 +2517,8 @@ code,pre,kbd,.latex-editor,.editor-code,textarea.code{font-family:var(--font-mon
 @media(max-width:900px){.at{grid-template-columns:1fr}}
 @media(max-width:560px){.at{padding:16px;gap:18px}.at-brief{padding:20px}.at-job{grid-template-columns:auto minmax(0,1fr)}.at-acts{grid-column:1/-1;justify-content:flex-end}.at-mono{width:44px;height:44px;border-radius:12px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.at,.at-stack,.at-job,.at-job>*,.at-segs i,.at-toggle .caret{transition:none}}
-/* The journey on Profile & goals, and strengths and gaps under the copilot (both moved off the Overview). */
-.settings-journey{margin:8px 0 32px}
-.settings-journey .ov2-ledger{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* The journey at the end of Settings, and strengths and gaps under the copilot (both moved off the Overview). */
+.settings-journey{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cp-strengths:not(:empty){margin-top:40px}
 .ov-drawer-body .ov2-split{grid-template-columns:1fr;gap:28px}
 
@@ -2606,26 +2549,10 @@ code,pre,kbd,.latex-editor,.editor-code,textarea.code{font-family:var(--font-mon
 .yd-list li[data-done] .yd-time,.yd-list li[data-done] .yd-label{color:var(--faint)}
 .yd-list li[data-done] .yd-label{text-decoration:line-through}
 .yd-list .text-button{flex:none;font:500 13px var(--font-text)}
-.yd-edit,.yd-fields,.yd-set{display:flex;flex-direction:column;gap:14px}
-/* The fieldset only carries `disabled` while a save is in flight: no border, padding, margin or width of its own. */
-.yd-set{border:0;margin:0;padding:0;min-width:0}
-.yd-rows{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-.yd-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:6px 12px;align-items:center}
-.yd-edit .yd-row input,.yd-edit .yd-row select{width:auto;min-width:0;border:1px solid var(--field-border);border-radius:var(--r-md);padding:6px 8px;background:var(--field);color:var(--ink);font:400 13px var(--font-text);outline:none}
-.yd-edit .yd-row .yd-name{width:100%}
-.yd-edit .yd-row input:focus,.yd-edit .yd-row select:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-ring)}
-.yd-edit .text-button{font:500 13px var(--font-text)}
-.yd-add{align-self:flex-start}
 .yd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .yd-actions .primary-button{margin-top:0;width:auto}
-.yd-edit .form-error{margin:0}
 @media(max-width:560px){
-  .yd-row{grid-template-columns:auto minmax(0,1fr) auto}
-  .yd-row .yd-at{grid-column:1;grid-row:1}
-  .yd-row .yd-kind{grid-column:2;grid-row:1}
-  .yd-row .yd-remove{grid-column:3;grid-row:1}
-  .yd-edit .yd-row .yd-name{grid-column:1/-1;grid-row:2}
-  .yd-list .text-button,.yd-edit .text-button,.ov2-head .text-button{min-height:44px}
+  .yd-list .text-button,.ov2-head .text-button{min-height:44px}
 }
 
 /* ── Charts (components/overview/Charts.tsx) ──────────────────────────────── */

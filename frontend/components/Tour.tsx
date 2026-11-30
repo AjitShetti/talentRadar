@@ -5,12 +5,12 @@ import { usePathname } from 'next/navigation'
 import { useRoutine } from '@/components/DayLine'
 import { api, currentEmail } from '@/lib/api'
 import { publishRoutine } from '@/lib/day-line'
-import { placeCard, shouldAutoStart, spotlight, TOUR_EVENT, TOUR_STEPS, type Box, type TourTarget } from '@/lib/tour'
+import { placeCard, shouldAutoStart, spotlight, TOUR_EVENT, TOUR_STEPS, tourSelectors, type Box, type TourTarget } from '@/lib/tour'
 import { useDialog } from '@/lib/use-dialog'
 
 /**
  * The first-run tour: five steps, each pointing at a part of the shell that is already on the
- * page (`data-tour` on the Job hunt and Prep buttons and on the day line). It opens by itself
+ * page (`data-tour` on the Job hunt and Prep buttons, the phone's Menu button and the day line). It opens by itself
  * once, for someone who finished onboarding and has not seen it, and again from the account
  * menu whenever they ask. Done and Skip both mean "seen". Rules and copy: lib/tour.ts.
  */
@@ -53,10 +53,15 @@ export default function Tour() {
 type Frame = { target: Box | null; width: number; height: number }
 
 function readFrame(target: TourTarget): Frame {
-  const rect = document.querySelector<HTMLElement>(`[data-tour="${target}"]`)?.getBoundingClientRect()
+  // A target that is not on this page (a bleed page has no day line), or is not drawn (the Job hunt button
+  // under 560px), is no target: the next place to look is the Menu button that stands for it.
+  let rect: DOMRect | undefined
+  for (const selector of tourSelectors(target)) {
+    const found = document.querySelector<HTMLElement>(selector)?.getBoundingClientRect()
+    if (found && found.width > 0 && found.height > 0) { rect = found; break }
+  }
   return {
-    // A target that is not on this page (a bleed page has no day line), or is not drawn, is no target.
-    target: rect && rect.width > 0 && rect.height > 0 ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+    target: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
     width: document.documentElement.clientWidth,
     height: document.documentElement.clientHeight,
   }
