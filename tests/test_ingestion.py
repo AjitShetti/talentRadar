@@ -246,6 +246,14 @@ class TestParsedJobDescription:
         assert "location_raw" in kwargs
         assert "salary_raw" in kwargs
 
+    def test_to_job_kwargs_leaves_out_a_publish_date_the_posting_did_not_give(
+        self, minimal_parsed_job
+    ):
+        # A parsed JD carries no publish date. Stamping the clock here made
+        # every pipeline row look posted today; the upsert must leave it unset.
+        kwargs = minimal_parsed_job.to_job_kwargs()
+        assert "posted_at" not in kwargs
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # JDParser._extract_json (pure, no LLM)

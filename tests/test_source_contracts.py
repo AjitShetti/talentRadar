@@ -259,6 +259,25 @@ async def test_ats_jobs_carry_the_employers_publish_date(replay):
         assert now - job.posted_at > timedelta(seconds=60)
 
 
+@pytest.mark.parametrize("source", REPLAYABLE_SOURCES, ids=_source_ids)
+async def test_no_source_stamps_the_clock_as_a_publish_date(source: LiveSource, replay):
+    """
+    A board that states no publish date leaves ``posted_at`` empty. The board
+    scrapers used to write ``datetime.now()``, so their rows always looked new.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    data = replay(source.name)
+    started = datetime.now(UTC)
+    jobs = await source.fetch(data["query"], data["location"], None)
+
+    for job in jobs:
+        if job.posted_at is not None:
+            assert job.posted_at < started - timedelta(seconds=60), (
+                f"{source.name}: {job.source_url} has the clock as its publish date"
+            )
+
+
 async def test_greenhouse_keeps_the_edit_date_apart_from_the_publish_date(replay):
     from ingestion.scrapers.ats_scraper import ATSScraper
 
