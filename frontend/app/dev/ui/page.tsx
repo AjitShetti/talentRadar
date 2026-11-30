@@ -1,5 +1,8 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { BlurFade } from '@/components/magicui/blur-fade'
+import { NumberTicker } from '@/components/magicui/number-ticker'
+import { PulseDot } from '@/components/magicui/pulse-dot'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,6 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import AnimatedListDemo from './animated-list-demo'
 import MenuDemo from './menu-demo'
 import NavigationDemo from './navigation-demo'
 import SegmentedDemo from './segmented-demo'
@@ -316,6 +320,37 @@ export default function UiGallery() {
 
         <Section title="Segmented">
           <SegmentedDemo />
+        </Section>
+
+        {/* The four in components/magicui. The ticker, the list and the fade only move once they are in view, so they sit last, below the fold. */}
+        <Section title="Number ticker">
+          <p className="text-sm text-muted-foreground">Median offer for a backend engineer, in rupees.</p>
+          <p id="gallery-ticker" className="font-display text-3xl font-semibold leading-none">
+            <NumberTicker value={12128855} />
+          </p>
+        </Section>
+
+        <Section title="Animated list">
+          <AnimatedListDemo />
+        </Section>
+
+        <Section title="Pulse dot">
+          <div id="gallery-pulse" className="flex flex-wrap items-center gap-6">
+            <PulseDot tone="success" label="Live" />
+            <PulseDot tone="warm" label="Now" />
+            <PulseDot tone="danger" label="Down" />
+          </div>
+        </Section>
+
+        <Section title="Blur fade">
+          <div id="gallery-blur-fade" className="max-w-[560px]">
+            <BlurFade delay={0.1}>
+              <p className="text-sm leading-6">
+                Each block eases in the first time it scrolls into view and stays put after that. With reduced motion it is
+                simply there.
+              </p>
+            </BlurFade>
+          </div>
         </Section>
       </div>
     </main>

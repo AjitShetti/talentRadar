@@ -2,16 +2,22 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { THEME_KEY } from '../lib/theme'
 
 /**
- * The components in components/ui, looked at through /dev/ui, the gallery that renders each one
- * in every variant and size. Needs no account and no API. The rules that need no browser are in
- * ui-kit.rules.spec.ts.
+ * The components in components/ui and components/magicui, looked at through /dev/ui, the gallery
+ * that renders each one in every variant and size. Needs no account and no API. The rules that
+ * need no browser are in ui-kit.rules.spec.ts. `open` asks for reduced motion unless a test says
+ * otherwise, so only the tests of motion itself see anything move.
  */
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-async function open(page: Page, width: number, theme: 'dark' | 'light' = 'dark') {
+async function open(
+  page: Page,
+  width: number,
+  theme: 'dark' | 'light' = 'dark',
+  motion: 'reduce' | 'no-preference' = 'reduce'
+) {
   await page.setViewportSize({ width, height: 900 })
-  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme })
+  await page.emulateMedia({ reducedMotion: motion, colorScheme: theme })
   await page.addInitScript(([key, value]) => {
     try { localStorage.setItem(key, value) } catch { /* storage blocked */ }
   }, [THEME_KEY, theme])
@@ -356,4 +362,134 @@ test('segmented links are a labelled nav with the current page marked', async ({
   // The pill sits under the current link.
   const pill = nav.locator('.seg-pill')
   await expect.poll(async () => (await edges(pill)).left).toBeCloseTo((await edges(nav.getByRole('link', { name: 'Kit' }))).left, 0)
+})
+
+/* ── components/magicui: the four motion details ─────────────────────────────────────────── */
+
+const RUPEES = '1,21,28,855'
+
+/**
+ * React puts its fiber on a DOM node when it hydrates it, so this is "the page is interactive".
+ * The server's HTML already carries the final figure and visible content, so a test that reads it
+ * before this would pass for a component that never looked at the motion setting.
+ */
+async function hydrated(locator: Locator) {
+  await expect.poll(() => locator.evaluate(el => Object.keys(el).some(key => key.startsWith('__reactFiber')))).toBe(true)
+}
+
+test('ticker lands on the formatted value', async ({ page }) => {
+  await open(page, 1440, 'dark', 'no-preference')
+  const ticker = page.locator('#gallery-ticker')
+  // Below the fold it has not started: a ticker counts once it is in view, not when the page loads.
+  await expect(ticker).toHaveText('0')
+  await ticker.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(2000)
+  // Rupees are grouped the Indian way: lakh and crore, not thousand and million.
+  await expect(ticker).toHaveText(RUPEES)
+})
+
+test('reduced motion shows the final value at once', async ({ page }) => {
+  await open(page, 1440)
+  const ticker = page.locator('#gallery-ticker')
+  // Fail in seconds, not at the test timeout, when the gallery has no ticker.
+  await expect(ticker).toBeAttached()
+  expect(await ticker.textContent()).toBe(RUPEES)
+  // Then once React owns the page: a ticker that ignored the setting would be back at 0 by now.
+  await hydrated(ticker.locator('span'))
+  await ticker.scrollIntoViewIfNeeded()
+  expect(await ticker.textContent()).toBe(RUPEES)
+
+  const pulse = page.locator('#gallery-pulse')
+  await hydrated(pulse.locator('[data-ui]').first())
+  const names = await pulse.evaluate(root =>
+    [root, ...root.querySelectorAll('*')].map(el => getComputedStyle(el).animationName)
+  )
+  expect(names.length).toBeGreaterThan(3)
+  expect(new Set(names)).toEqual(new Set(['none']))
+})
+
+test('a pulse dot is an 8px dot with its word, and pulses only when motion is allowed', async ({ page }) => {
+  await open(page, 1440, 'dark', 'no-preference')
+  const pulse = page.locator('#gallery-pulse')
+  for (const label of ['Live', 'Now', 'Down']) await expect(pulse.getByText(label, { exact: true })).toBeVisible()
+  const dot = pulse.locator('[data-pulse-dot]').first()
+  expect((await dot.boundingBox())?.width).toBe(8)
+  expect((await dot.boundingBox())?.height).toBe(8)
+  const ring = pulse.locator('[data-pulse-ring]').first()
+  await expect.poll(() => ring.evaluate(el => getComputedStyle(el).animationName)).toBe('ping')
+  // The dot is the state; the ring is the movement. The dot itself never moves.
+  expect(await dot.evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+})
+
+test('a pulse dot has no ring at all when motion is reduced', async ({ page }) => {
+  await open(page, 1440)
+  const pulse = page.locator('#gallery-pulse')
+  await hydrated(pulse.locator('[data-ui]').first())
+  await expect(pulse.locator('[data-pulse-ring]')).toHaveCount(0)
+  await expect(pulse.locator('[data-pulse-dot]')).toHaveCount(3)
+})
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`an animated list slides in only the rows added after it mounted (${motion})`, async ({ page }) => {
+    // Records every row inserted already dimmed, which is how a row that is about to slide in arrives.
+    await page.addInitScript(() => {
+      const dimmed: string[] = []
+      ;(window as unknown as { __dimmed: string[] }).__dimmed = dimmed
+      new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of Array.from(record.addedNodes)) {
+            if (node instanceof HTMLElement && node.closest('#gallery-list') && node.style.opacity !== '' && Number(node.style.opacity) < 1) {
+              dimmed.push(node.textContent ?? '')
+            }
+          }
+        }
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await open(page, 1440, 'dark', motion)
+    const dimmed = () => page.evaluate(() => (window as unknown as { __dimmed: string[] }).__dimmed)
+    const rows = page.locator('#gallery-list [role="listitem"]')
+    await expect(rows).toHaveCount(3)
+    await hydrated(rows.first())
+    // The three that were there at mount are never dimmed.
+    expect(await dimmed()).toEqual([])
+
+    await button(page, 'Add a role').click()
+    await expect(rows).toHaveCount(4)
+    await expect(rows.first()).toContainText('Staff engineer')
+    if (motion === 'no-preference') {
+      await expect.poll(dimmed).toHaveLength(1)
+      expect((await dimmed())[0]).toContain('Staff engineer')
+    } else {
+      expect(await dimmed()).toEqual([])
+    }
+    await expect(rows.first()).toHaveCSS('opacity', '1')
+    // The old rows were not touched.
+    expect(await dimmed()).toHaveLength(motion === 'no-preference' ? 1 : 0)
+  })
+}
+
+test('blur fade unblurs once, on first view', async ({ page }) => {
+  await open(page, 1440, 'dark', 'no-preference')
+  const block = page.locator('#gallery-blur-fade > *').first()
+  // Below the fold it waits, faded and blurred.
+  await expect.poll(() => block.evaluate(el => getComputedStyle(el).opacity)).toBe('0')
+  expect(await block.evaluate(el => getComputedStyle(el).filter)).toContain('blur(')
+
+  await block.scrollIntoViewIfNeeded()
+  await expect(block).toHaveCSS('opacity', '1')
+  await expect.poll(() => block.evaluate(el => getComputedStyle(el).filter)).toBe('none')
+
+  // Once: scrolling away and back does not hide it again.
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  expect(await block.evaluate(el => getComputedStyle(el).opacity)).toBe('1')
+})
+
+test('blur fade shows its content at once when motion is reduced', async ({ page }) => {
+  await open(page, 1440)
+  const block = page.locator('#gallery-blur-fade > *').first()
+  await expect(block).toHaveCSS('opacity', '1')
+  await hydrated(block)
+  expect(await block.evaluate(el => getComputedStyle(el).opacity)).toBe('1')
+  expect(await block.evaluate(el => getComputedStyle(el).filter)).toBe('none')
 })

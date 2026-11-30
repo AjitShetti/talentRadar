@@ -104,6 +104,21 @@ test('components/ui imports no icon and marks every control with data-ui', () =>
   expect(offenders.map(o => o.replace(/\\/g, '/'))).toEqual([])
 })
 
+test('components/magicui reads useReducedMotion, imports no icon and marks every root with data-ui', () => {
+  // Motion is for what is live, a number that changes, a new row and a first arrival, and under
+  // prefers-reduced-motion it is for nothing: each piece reads the setting and shows its final state.
+  const files = tsxFiles('components/magicui')
+  expect(files.length, 'the four Magic UI details live here').toBeGreaterThan(0)
+  const offenders: string[] = []
+  for (const file of files) {
+    const text = read(file)
+    if (!/\buseReducedMotion\b/.test(text) || !text.includes('from "motion/react"')) offenders.push(`${file}: no useReducedMotion from motion/react`)
+    if (/lucide-react|@radix-ui\/react-icons|<svg\b/.test(text)) offenders.push(`${file}: icon`)
+    if (!text.includes('data-ui')) offenders.push(`${file}: no data-ui`)
+  }
+  expect(offenders.map(o => o.replace(/\\/g, '/'))).toEqual([])
+})
+
 test('components/ui removes an outline only behind a focus variant', () => {
   // globals.css gives every :focus-visible element an azure outline, and it comes after tailwind.css,
   // so a bare `outline-none` (one class, the same weight) loses to it and the ring shows anyway.
