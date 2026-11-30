@@ -89,3 +89,59 @@ export type LiveScenario = {
   events: LiveEvent[]
   checks: Check[]
 }
+
+// ------------------------------------------------------------------------------------- the design
+
+/** Every setting a part can carry. Which of them a kind has is `KNOBS` in `parts.ts`. */
+export type Knobs = {
+  instances?: number
+  /** Autoscale up to this many; `null` is off. */
+  autoscale_max?: number | null
+  timeout_ms?: number
+  retries?: number
+  shed?: boolean
+  dedupe?: boolean
+  size_gb?: number
+  size?: 'S' | 'M' | 'L'
+  standby?: boolean
+  /** Read replicas of a database. */
+  count?: number
+  durable?: boolean
+  max_backlog?: number
+  limit_per_caller?: number
+}
+
+/** What a part carries in `element.customData.tr` (spec 9.1). */
+export type PartData = { v: 1; kind: PartKind; knobs: Knobs; outside?: string }
+
+type KnobSet<K extends keyof Knobs> = Required<Pick<Knobs, K>>
+
+/** The whole set of settings of each kind, every one present: what a `DesignPart` holds. */
+export type KnobsOf = {
+  users: Record<string, never>
+  outside: Record<string, never>
+  load_balancer: Record<string, never>
+  rate_limiter: KnobSet<'limit_per_caller'>
+  cdn: Record<string, never>
+  service: KnobSet<'instances' | 'autoscale_max' | 'timeout_ms' | 'retries' | 'shed' | 'dedupe'>
+  cache: KnobSet<'size_gb'>
+  database: KnobSet<'size' | 'standby'>
+  replica: KnobSet<'count'>
+  queue: KnobSet<'durable' | 'max_backlog'>
+  worker: KnobSet<'instances' | 'autoscale_max' | 'retries' | 'dedupe'>
+}
+
+/**
+ * A part of a design: its drawing's element id, what it is, the name written on it and its
+ * settings, all of them present and inside their ranges. Narrow on `kind` to read the settings.
+ */
+export type DesignPart = {
+  [K in PartKind]: { id: string; kind: K; label: string; knobs: KnobsOf[K]; outside?: string }
+}[PartKind]
+
+/** A drawing read as a design: the parts, who calls whom (caller, called), and what could not be read. */
+export type DesignGraph = {
+  parts: DesignPart[]
+  calls: [string, string][]
+  warnings: string[]
+}
