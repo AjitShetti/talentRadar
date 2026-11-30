@@ -7,6 +7,11 @@ import { API_URL } from './fixtures'
  * desktop and a phone width in both themes, and the baselines were taken before Tailwind was
  * installed. A difference here means a Tailwind rule reached a page that never asked for one.
  *
+ * Each shot is the first screen only (the viewport, not the whole page): a full-page PNG of the
+ * landing page is 3 MB, and a rule that reaches a page shows on the first screen as it does lower
+ * down. The baselines are Windows renderings (`-chromium-win32.png`), so the spec skips elsewhere:
+ * a Linux run would only write new files. Record them again on Windows with `--update-snapshots`.
+ *
  * Needs no API, but answers the page's /health ping itself: with nothing on :8000 the page shows
  * its "Starting the server" strip, with a ticking clock, from 2.5 s after load, so a screenshot
  * taken a moment earlier or later would differ. Motion is off (reduced motion, animations
@@ -14,6 +19,8 @@ import { API_URL } from './fixtures'
  * code draw the same pixels. The canvas is not masked: on the sign-in page it fills the
  * viewport, and a mask would blank the whole baseline.
  */
+
+test.skip(process.platform !== 'win32', 'baselines are recorded on Windows')
 
 const PAGES = [
   { name: 'login', path: '/login' },
@@ -47,7 +54,6 @@ for (const { name, path } of PAGES) {
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
 
         await expect(page).toHaveScreenshot(`${name}-${width}-${theme}.png`, {
-          fullPage: true,
           animations: 'disabled',
           maxDiffPixelRatio: 0.002,
         })
