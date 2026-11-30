@@ -38,6 +38,13 @@ References captured 2026-11-30 at 1440×900 and at 375×812 (dark scheme request
 11. **Motion marks "now", not decoration.** A live dot pulses. A number changes with a count. A new row slides in. Nothing loops in idle. *(Wellfound's "Interview booked · just now", Luma's LIVE)*
 12. **Words are short.** Labels are one word. Meta is compressed: "3h ago", "Free", "Online". A button says what it does.
 
+## Components
+
+Build a page from `frontend/components/ui` and `frontend/components/magicui`. In dev, `/dev/ui` shows every piece. Don't hand-write a control: if a page needs one the kit lacks, add it to the kit.
+
+- **A long page is `PageSection`s.** Each is a hairline, a 20px heading and what it holds, 45px from one to the next (rule 9).
+- **State lines go where the eye already is.** An error sits under the last field and above the action row (`role="alert"`). A success sits inline, right of the button that caused it (`role="status"`).
+
 ## The ten references
 
 ### 1. Luma Discover: `luma.com/discover`
