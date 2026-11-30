@@ -20,8 +20,11 @@ import { dotAt, GRID, quietField, type Rect } from '@/lib/dot-ground'
 
 const CONTROLS = 'a, button, [role=button], input, select, textarea'
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'])
-/** Draws at most this often while drifting. */
+/** Draws at most this often while drifting: slower on a touch screen, to spare the battery. */
 const FRAME_MS = 50
+const TOUCH_FRAME_MS = 125
+/** A ::before or ::after that writes words, not an empty decoration. */
+const writesWords = (content: string) => content !== 'none' && content !== 'normal' && content.replace(/["']/g, '').trim() !== ''
 
 export default function DotGround({ load }: { load?: number }) {
   const dayLoad = useDay().load
@@ -97,12 +100,17 @@ export default function DotGround({ load }: { load?: number }) {
       }
       const range = document.createRange()
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+      const seen = new Set<Element>()
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const parent = node.parentElement
         if (!parent || SKIP.has(parent.tagName) || !node.textContent?.trim()) continue
         range.selectNodeContents(node)
         const list = range.getClientRects()
         if (list.length) add(parent, list)
+        // Words written by CSS have no text node: clear the box of an element that has them.
+        if (seen.has(parent)) continue
+        seen.add(parent)
+        if (writesWords(getComputedStyle(parent, '::before').content) || writesWords(getComputedStyle(parent, '::after').content)) add(parent, parent.getClientRects())
       }
       document.querySelectorAll(CONTROLS).forEach(el => add(el, el.getClientRects()))
       // Nothing but the day's own marks is drawn on the day line, so its whole band stays clear.
@@ -157,7 +165,7 @@ export default function DotGround({ load }: { load?: number }) {
     const tick = (now: number) => {
       loop = 0
       if (document.hidden || still.matches) return
-      if (now - last >= FRAME_MS) draw(now)
+      if (now - last >= (fine.matches ? FRAME_MS : TOUCH_FRAME_MS)) draw(now)
       loop = requestAnimationFrame(tick)
     }
     const run = () => {
@@ -183,7 +191,15 @@ export default function DotGround({ load }: { load?: number }) {
     const onLeave = () => { pointer = null }
     const onVisible = () => { if (!document.hidden) { remeasure(); run() } }
     const onMotion = () => { remeasure(); run() }
-    const onResize = () => { size(); remeasure() }
+    /**
+     * Layout is clean inside a ResizeObserver callback, so measure and draw now: deferring to the next
+     * frame would paint this one blank. Setting the canvas size clears it, so only when it changed.
+     */
+    const onResize = () => {
+      if (canvas.clientWidth !== width || canvas.clientHeight !== height) size()
+      measure()
+      draw(performance.now())
+    }
 
     const mutations = new MutationObserver(records => {
       if (records.every(record => record.target === canvas)) return

@@ -129,3 +129,96 @@ test('no load means a plain ground', async ({ page }) => {
   await frames(page)
   expect(await drawn(page)).toBe(0)
 })
+
+test('a page\'s own fixed overlay above z-index 60 still covers the nav', async ({ page }) => {
+  await open(page)
+  const onTop = await page.evaluate(() => {
+    const drawer = document.createElement('div')
+    drawer.style.cssText = 'position:fixed;top:0;right:0;width:300px;height:100vh;z-index:70;background:red'
+    drawer.id = 'drawer'
+    document.querySelector('.page-wrap')!.append(drawer)
+    return document.elementFromPoint(window.innerWidth - 20, 10)?.id
+  })
+  expect(onTop).toBe('drawer')
+})
+
+test('the ground does not blink when the page grows', async ({ page }) => {
+  await open(page)
+  const litAfterResize = await page.evaluate(() => new Promise<number>(done => {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas.dot-ground')!
+    let first = true
+    // Created after the ground's own observer, so it runs after it in the same frame, before paint.
+    const observer = new ResizeObserver(() => {
+      if (first) { first = false; return }
+      observer.disconnect()
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+      let lit = 0
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit++
+      done(lit)
+    })
+    observer.observe(document.body)
+    // Two frames, so the observer's first report has been delivered before the page grows.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const block = document.createElement('div')
+      block.style.height = '400px'
+      document.querySelector('.page-wrap')!.append(block)
+    }))
+  }))
+  expect(litAfterResize).toBeGreaterThan(5000)
+})
+
+test('words written by CSS (::before, ::after) are cleared too', async ({ page }) => {
+  await open(page)
+  const lit = await page.evaluate(async () => {
+    const style = document.createElement('style')
+    style.textContent = '.gen::before{content:"Generated words that stretch far to the left of the only real letter "}'
+    document.head.append(style)
+    // Eight lines whose only real letter is at the far end; the rest is drawn by CSS.
+    const block = document.createElement('div')
+    block.style.cssText = 'position:relative;height:640px'
+    for (let n = 0; n < 8; n++) {
+      const p = document.createElement('p')
+      p.className = 'gen'
+      p.style.cssText = `position:absolute;margin:0;left:${(n % 2) * 120}px;top:${n * 78}px;white-space:nowrap`
+      p.textContent = 'x'
+      block.append(p)
+    }
+    document.querySelector('.page-wrap')!.append(block)
+    block.scrollIntoView({ block: 'center', behavior: 'instant' })
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 80))))
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas.dot-ground')!
+    const scale = canvas.width / canvas.clientWidth
+    const { data, width, height } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    let count = 0
+    for (const p of block.children) {
+      const r = p.getBoundingClientRect()
+      for (let y = Math.max(0, Math.floor((r.top - 2) * scale)); y < Math.min(height, Math.ceil((r.bottom + 2) * scale)); y++)
+        for (let x = Math.max(0, Math.floor((r.left - 2) * scale)); x < Math.min(width, Math.ceil((r.right + 2) * scale)); x++)
+          if (data[(y * width + x) * 4 + 3] > 0) count++
+    }
+    return count
+  })
+  expect(lit).toBe(0)
+})
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } })
+  test('the drift redraws slowly, to spare the battery', async ({ page }) => {
+    await page.goto('/dev/ground?load=6')
+    await expect(page.locator('canvas.dot-ground[data-load="6"]')).toBeAttached()
+    await page.waitForTimeout(300)
+    const draws = await page.evaluate(async () => {
+      let n = 0
+      const clear = CanvasRenderingContext2D.prototype.clearRect
+      CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+        if (this.canvas.classList.contains('dot-ground')) n++
+        return clear.apply(this, args)
+      }
+      await new Promise(r => setTimeout(r, 2000))
+      CanvasRenderingContext2D.prototype.clearRect = clear
+      return n
+    })
+    expect(draws).toBeGreaterThan(0)
+    expect(draws).toBeLessThanOrEqual(20)
+  })
+})
