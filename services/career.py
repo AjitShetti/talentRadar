@@ -200,11 +200,10 @@ _MAX_ROLES_SAMPLED = 3
 _MAX_CANDIDATE_SKILLS = 12
 
 _NO_ROLES_HEADLINE = (
-    "Add a target role in Profile & Goals to see how your resume measures up."
+    "Add a target role in Settings to see how your resume measures up."
 )
 _NO_RESUME_HEADLINE = (
-    "Upload your resume in Profile & Goals — we compare it against your target "
-    "roles to find what's missing."
+    "Upload your resume in Settings to see what's missing for your target roles."
 )
 
 

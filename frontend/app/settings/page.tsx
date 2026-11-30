@@ -45,11 +45,12 @@ function Field({ id, label, children }: { id: string; label: string; children: R
 
 /**
  * A switch or a checkbox with its words. The label is the row: it is the tap target (44px) and takes the
- * click. The control sits in a slot as wide as the Switch (42px), so the words of every row start at the same x.
+ * click. The control is centred in a slot as wide as the Switch (42px), so the words of every row start at the same x
+ * and the checkbox sits under the switch's centre.
  */
 function ToggleRow({ label, children }: { label: string; children: ReactNode }) {
   return <Label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-foreground">
-    <span className="flex w-[42px] shrink-0 items-center">{children}</span>
+    <span className="flex w-[42px] shrink-0 items-center justify-center">{children}</span>
     {label}
   </Label>
 }

@@ -356,6 +356,9 @@ test('a checkbox and a switch start their words at the same x', async ({ page, e
   await expect(remote.getByRole('checkbox')).toBeVisible()
   await expect(morning.getByRole('switch')).toBeVisible()
   expect(Math.abs((await wordsStart(remote)) - (await wordsStart(morning)))).toBeLessThan(0.5)
+  // The checkbox is centred in the switch's slot: its centre is under the switch's centre.
+  const centreX = async (control: Locator) => { const box = await control.boundingBox(); if (!box) throw new Error('no box'); return box.x + box.width / 2 }
+  expect(Math.abs((await centreX(remote.getByRole('checkbox'))) - (await centreX(morning.getByRole('switch'))))).toBeLessThan(0.5)
   // Still 44px rows: the label is the tap target.
   expect((await remote.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   expect((await morning.boundingBox())?.height).toBeGreaterThanOrEqual(44)
