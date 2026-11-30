@@ -303,7 +303,7 @@ test.describe('Practice', () => {
     await expect(page.locator('.prep-tabs').getByText('Leaderboard')).toHaveCount(0)
     const nav = page.getByRole('navigation', { name: 'Main' })
     await nav.getByRole('button', { name: 'Prep' }).click()
-    await expect(nav.getByRole('link', { name: /^Practice/ })).toBeVisible()
+    await expect(nav.getByRole('link', { name: 'Practice', exact: true })).toBeVisible()
     await expect(nav.getByText('Leaderboard')).toHaveCount(0)
     await page.goto('/practice/leaderboard')
     await expect(page).toHaveURL(/\/practice#contest$/)

@@ -48,8 +48,6 @@ const accountButton = (page: Page) => page.locator('.user-trigger')
 /**
  * Navigate the way a user does — through the top nav or the account menu, a client-side transition.
  * This is the desktop bar: below 560px the pages sit behind a `Menu` button, which no spec using this helper opens.
- * A page's link in a group's panel is named with its one-line description (`Applications Every role, from saved to
- * offer`), so a link is found by the start of its name.
  */
 export async function goTo(page: Page, label: string) {
   if (IN_ACCOUNT.includes(label)) {
@@ -61,7 +59,7 @@ export async function goTo(page: Page, label: string) {
   const group = IN_GROUP[label]
   if (group) {
     await nav.getByRole('button', { name: group }).click()
-    await nav.getByRole('link', { name: new RegExp(`^${label}`) }).click()
+    await nav.getByRole('link', { name: label, exact: true }).click()
     return
   }
   await nav.getByRole('link', { name: label, exact: true }).click()

@@ -58,11 +58,11 @@ test('desktop groups open and lead to their pages', async ({ page, errors: _erro
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/dashboard')
   await main(page).getByRole('button', { name: 'Job hunt' }).click()
-  await main(page).getByRole('link', { name: /^Applications/ }).click()
+  await main(page).getByRole('link', { name: 'Applications', exact: true }).click()
   await expect(page).toHaveURL(/\/applications$/)
   // Opened again, the group marks the page the user is on.
   await main(page).getByRole('button', { name: 'Job hunt' }).click()
-  await expect(main(page).getByRole('link', { name: /^Applications/ })).toHaveAttribute('aria-current', 'page')
+  await expect(main(page).getByRole('link', { name: 'Applications', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a group menu sits above the day line and the page, and opens on hover', async ({ page, errors: _errors }) => {
@@ -70,8 +70,11 @@ test('a group menu sits above the day line and the page, and opens on hover', as
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/applications')
   await main(page).getByRole('button', { name: 'Prep' }).hover()
-  const link = main(page).getByRole('link', { name: /^Practice/ })
+  const link = main(page).getByRole('link', { name: 'Practice', exact: true })
   await expect(link).toBeVisible()
+  // A row is its page's name and nothing under it, and still a comfortable target.
+  await expect(link).toHaveText('Practice')
+  expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(36)
   // The link is what the pointer reaches at its own centre: nothing from the page covers the menu.
   const box = await link.boundingBox()
   if (!box) throw new Error('the Practice link has no box')

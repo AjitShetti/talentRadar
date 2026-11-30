@@ -16,7 +16,7 @@ import { TOUR_EVENT, type TourTarget } from '@/lib/tour'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 
-type NavLink = { label: string; href: string; blurb: string }
+type NavLink = { label: string; href: string }
 type NavEntry = { label: string; href: string; items?: undefined } | { label: string; href?: undefined; items: NavLink[]; tour?: TourTarget }
 
 /**
@@ -29,16 +29,16 @@ const NAV: NavEntry[] = [
   { label: 'Overview', href: '/dashboard' },
   {
     label: 'Job hunt', tour: 'jobs', items: [
-      { label: 'Find roles', href: '/search', blurb: 'Search live openings across the boards' },
-      { label: 'Applications', href: '/applications', blurb: 'Every role, from saved to offer' },
-      { label: 'Outreach', href: '/outreach', blurb: 'Who to reach, and when to follow up' },
-      { label: 'Companies', href: '/company-intel', blurb: 'Bengaluru tech employers on a map' },
+      { label: 'Find roles', href: '/search' },
+      { label: 'Applications', href: '/applications' },
+      { label: 'Outreach', href: '/outreach' },
+      { label: 'Companies', href: '/company-intel' },
     ],
   },
   {
     label: 'Prep', tour: 'prep', items: [
-      { label: 'Practice', href: '/practice', blurb: 'One problem a day, a weekly contest' },
-      { label: 'Mock interviews', href: '/interview', blurb: 'Voice or typed, scored answer by answer' },
+      { label: 'Practice', href: '/practice' },
+      { label: 'Mock interviews', href: '/interview' },
     ],
   },
   { label: 'Events', href: '/events' },
@@ -137,13 +137,13 @@ const PHONE = '(max-width: 559px)'
 /** The page the user is on, lit in the track. The pill and its shadow are the theme's glider (--glider). */
 const lit = 'data-[active]:bg-glider data-[active]:shadow-glider'
 
-/** A row of a group's panel: the page's name over one faint line. */
-const panelLink = 'group flex flex-col gap-0.5 rounded-md px-2.5 py-2 text-foreground transition-colors hover:bg-accent focus-visible:rounded-md focus-visible:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-azure'
+/** A row of a group's panel: the page's name, at least 36px tall (44px below 700px, as the kit's controls are). */
+const panelLink = 'flex min-h-9 items-center rounded-md px-3 text-[13.5px] font-medium tracking-[-.01em] text-foreground transition-colors hover:bg-accent focus-visible:rounded-md focus-visible:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-azure data-[active]:text-azure-dark max-[699px]:min-h-11'
 
 /**
  * The pages, from 560px up: a pill track holding Overview and Events as links and Job hunt and Prep as
  * groups. A group opens on hover (a fine pointer only, which Radix decides) and on click, and its panel
- * lists the pages with a faint line each. Radix keeps the arrow keys, Escape and the focus. The panel's
+ * lists the pages, a name each. Radix keeps the arrow keys, Escape and the focus. The panel's
  * holder is as wide as the track (`[&>div:last-child]:w-full`) so that the panel centres under it.
  */
 function NavBar({ current, group, setGroup }: { current: string | null; group: string; setGroup: (value: string) => void }) {
@@ -162,13 +162,10 @@ function NavBar({ current, group, setGroup }: { current: string | null; group: s
         return <NavigationMenuItem key={entry.label} value={entry.label}>
           <NavigationMenuTrigger className={lit} data-active={active ? '' : undefined} data-tour={phone ? undefined : entry.tour}>{entry.label}</NavigationMenuTrigger>
           <NavigationMenuContent>
-            <ul className="m-0 grid w-[320px] list-none gap-0.5 p-0">
+            <ul className="m-0 grid w-[208px] list-none gap-0.5 p-0">
               {entry.items.map(item => <li key={item.href}>
                 <NavigationMenuLink asChild active={item.href === current}>
-                  <Link href={item.href} className={panelLink}>
-                    <strong className="text-[13.5px] font-medium tracking-[-.01em] group-data-[active]:text-azure-dark">{item.label}</strong>
-                    <small className="text-xs leading-snug text-faint">{item.blurb}</small>
-                  </Link>
+                  <Link href={item.href} className={panelLink}>{item.label}</Link>
                 </NavigationMenuLink>
               </li>)}
             </ul>
