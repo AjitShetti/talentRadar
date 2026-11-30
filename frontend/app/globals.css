@@ -2518,9 +2518,8 @@ code,pre,kbd,.latex-editor,.editor-code,textarea.code{font-family:var(--font-mon
 @media(max-width:900px){.at{grid-template-columns:1fr}}
 @media(max-width:560px){.at{padding:16px;gap:18px}.at-brief{padding:20px}.at-job{grid-template-columns:auto minmax(0,1fr)}.at-acts{grid-column:1/-1;justify-content:flex-end}.at-mono{width:44px;height:44px;border-radius:12px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.at,.at-stack,.at-job,.at-job>*,.at-segs i,.at-toggle .caret{transition:none}}
-/* The journey on Profile & goals, and strengths and gaps under the copilot (both moved off the Overview). */
-.settings-journey{margin:8px 0 32px}
-.settings-journey .ov2-ledger{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* The journey at the end of Settings, and strengths and gaps under the copilot (both moved off the Overview). */
+.settings-journey{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cp-strengths:not(:empty){margin-top:40px}
 .ov-drawer-body .ov2-split{grid-template-columns:1fr;gap:28px}
 

@@ -73,7 +73,7 @@ export default function RoutineEditor({ initial, onSaved, onCancel, saveLabel = 
   return <form className="yd-edit flex flex-col gap-4" onSubmit={submit} aria-label="Daily routine">
     <fieldset className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0" disabled={busy}>
       {blocks.length > 0 && <>
-        <p className="ov2-quiet">Times are in IST. Leave a name empty to use the kind&apos;s own.</p>
+        <p className="ov2-quiet">Times are in IST.</p>
         {/* A row is time, kind, name and Remove. Up to 560px the name takes a line under the time and kind, Remove beside it. */}
         <ul className="m-0 grid list-none gap-3 p-0">
           {blocks.map((block, i) => <li
@@ -115,8 +115,8 @@ export default function RoutineEditor({ initial, onSaved, onCancel, saveLabel = 
           </li>)}
         </ul>
       </>}
-      <Button type="button" variant="secondary" className="self-start" ref={addButton} disabled={blocks.length >= MAX_BLOCKS} onClick={add}>Add a block</Button>
       <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant="secondary" ref={addButton} disabled={blocks.length >= MAX_BLOCKS} onClick={add}>Add a block</Button>
         <Button type="submit" variant="secondary" disabled={busy}>{busy ? 'Saving…' : saveLabel}</Button>
         {onCancel && <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>}
       </div>

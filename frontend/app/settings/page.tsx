@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
+import PageSection from '@/components/PageSection'
 import Journey from '@/components/overview/Journey'
 import RequireAuth from '@/components/RequireAuth'
 import RoutineEditor from '@/components/RoutineEditor'
@@ -33,17 +34,6 @@ function formatDate(iso: string | null) {
 
 /** What deleting takes with it. A safety statement, so it is said both beside the button and in the dialog that asks. */
 const DELETE_WARNING = 'Removes your profile, resume, tracker, interviews, outreach, saved events and practice. This cannot be undone.'
-
-/** A section of the page: a hairline above it, then its heading (20px, w600, DESIGN.md rule 5) and what it holds. */
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return <>
-    <Separator className="bg-line-soft" />
-    <section aria-labelledby={id} className="grid gap-5">
-      <h2 id={id} className="m-0 font-display text-xl font-semibold leading-6">{title}</h2>
-      {children}
-    </section>
-  </>
-}
 
 /** A label above its field, tied to it by `id`. */
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
@@ -172,10 +162,8 @@ export default function SettingsPage() {
       </div>
     </header>
 
-    <div className="settings-journey"><Journey /></div>
-
-    <div className="grid gap-10">
-      <Section id="settings-search" title="Search">
+    <div className="grid gap-6">
+      <PageSection id="settings-profile" title="Profile" first>
         <form className="grid gap-5" onSubmit={save}>
           <div className="grid justify-items-start gap-2 max-[699px]:[&_.seg-item]:min-h-11">
             <Label asChild><span>What brings you here</span></Label>
@@ -219,17 +207,17 @@ export default function SettingsPage() {
             {message && <p className="success-message m-0" role="status">{message}</p>}
           </div>
         </form>
-      </Section>
+      </PageSection>
 
-      <Section id="settings-day" title="Day">
+      <PageSection id="settings-day" title="Day">
         {routineError && <p className="form-error m-0" role="alert">{routineError}</p>}
         {routine && <div onInput={() => setRoutineSaved(false)} onClick={() => setRoutineSaved(false)}>
           <RoutineEditor initial={routine.blocks} onSaved={routineSavedAs} />
         </div>}
         {routineSaved && <p className="success-message m-0 w-fit" role="status">Saved.</p>}
-      </Section>
+      </PageSection>
 
-      <Section id="settings-resume" title="Resume">
+      <PageSection id="settings-resume" title="Resume">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           {resumeName && <div className="grid min-w-0 gap-1">
             {resumeSavedAt && <p className="m-0 text-[13px] text-faint">Saved {formatDate(resumeSavedAt)}</p>}
@@ -241,9 +229,11 @@ export default function SettingsPage() {
           <input ref={resumeInput} type="file" accept=".pdf,.docx,.txt" hidden aria-label="Resume file" onChange={handleResume} />
         </div>
         {resumeError && <p className="form-error m-0" role="alert">{resumeError}</p>}
-      </Section>
+      </PageSection>
 
       <AccountSection />
+
+      <Journey />
     </div>
   </AppShell></RequireAuth>
 }
@@ -291,7 +281,7 @@ function AccountSection() {
     if (!open) { setConfirmPassword(''); setDelError('') }
   }
 
-  return <Section id="settings-account" title="Account">
+  return <PageSection id="settings-account" title="Account">
     <form className="grid max-w-sm gap-5" onSubmit={changePassword}>
       <Field id="account-current" label="Current password">
         <Input id="account-current" type="password" autoComplete="current-password" required value={current} onChange={e => setCurrent(e.target.value)} />
@@ -317,7 +307,7 @@ function AccountSection() {
         <DialogTrigger asChild>
           <Button type="button" variant="destructive">Delete account</Button>
         </DialogTrigger>
-        <DialogContent>
+        <DialogContent closeDisabled={delBusy}>
           <DialogHeader>
             <DialogTitle>Delete your account</DialogTitle>
             <DialogDescription>{DELETE_WARNING}</DialogDescription>
@@ -337,5 +327,5 @@ function AccountSection() {
         </DialogContent>
       </Dialog>
     </div>
-  </Section>
+  </PageSection>
 }
