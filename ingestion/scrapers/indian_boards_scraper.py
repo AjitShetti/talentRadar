@@ -201,7 +201,6 @@ class IndianBoardsScraper:
                 is_remote=remote_flag or bool(is_remote),
                 skills=[],
                 tags=["linkedin", "india"],
-                posted_at=datetime.now(UTC),
                 created_at=datetime.now(UTC),
                 extra_metadata={"company_name": company_name, "source": "linkedin"},
             )
@@ -411,7 +410,6 @@ class IndianBoardsScraper:
                 is_remote=remote_flag or bool(is_remote),
                 skills=[],
                 tags=["freshersworld", "entry-level", "india"],
-                posted_at=datetime.now(UTC),
                 created_at=datetime.now(UTC),
                 extra_metadata={"company_name": company_name, "source": "freshersworld"},
             )

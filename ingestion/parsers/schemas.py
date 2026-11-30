@@ -11,7 +11,6 @@ Two model groups:
 from __future__ import annotations
 
 import re
-from datetime import UTC
 
 from pydantic import (
     BaseModel,
@@ -276,8 +275,6 @@ class ParsedJobDescription(BaseModel):
           salary       → salary_raw
           location     → location_raw, plus resolved country / city
         """
-        from datetime import datetime
-
         # Strip common navigation / markdown noise from raw text for a cleaner
         # description that is useful for display and ChromaDB embeddings.
         def _clean(text: str) -> str:
@@ -310,10 +307,8 @@ class ParsedJobDescription(BaseModel):
             "salary_currency": self.salary_currency,
             "skills": self.skills or None,
             "source_url": self.source_url,
-            # Set posted_at to now so jobs appear in trend date-range queries.
-            # Real publish dates are rarely available from ATS pages; using
-            # ingestion time is the best available proxy.
-            "posted_at": datetime.now(tz=UTC),
+            # No posted_at: a parsed JD carries no publish date, and the
+            # clock is not one. Readers fall back to created_at for recency.
             # employment_type / seniority are Postgres enum columns —
             # the caller must cast these to EmploymentType / SeniorityLevel
             # before passing to the ORM. Stored as raw strings here.

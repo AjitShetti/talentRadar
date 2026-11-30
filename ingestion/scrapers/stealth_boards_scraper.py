@@ -158,7 +158,6 @@ class StealthBoardsScraper:
                     salary_raw=salary_text,
                     skills=extracted_tags,
                     tags=["naukri", "india", *extracted_tags[:3]],
-                    posted_at=datetime.now(UTC),
                     created_at=datetime.now(UTC),
                     extra_metadata={"company_name": company_name, "source": "naukri", "experience": exp_text},
                 )
@@ -258,7 +257,6 @@ class StealthBoardsScraper:
                 is_remote=remote_flag or bool(is_remote),
                 skills=[],
                 tags=["indeed", "india"],
-                posted_at=datetime.now(UTC),
                 created_at=datetime.now(UTC),
                 extra_metadata={"company_name": company_name, "source": "indeed"},
             )
@@ -326,7 +324,6 @@ class StealthBoardsScraper:
                 is_remote=remote_flag or bool(is_remote),
                 skills=[],
                 tags=["instahyre", "india", "startup"],
-                posted_at=datetime.now(UTC),
                 created_at=datetime.now(UTC),
                 extra_metadata={"company_name": company_name, "source": "instahyre"},
             )

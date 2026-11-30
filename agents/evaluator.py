@@ -15,7 +15,6 @@ from config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = "llama-3.1-8b-instant"
 _MAX_TOKENS = 1500
 _TEMPERATURE = 0.0
 
@@ -40,14 +39,15 @@ class CandidateEvaluator:
     def __init__(
         self,
         api_key: str | None = None,
-        model: str = _DEFAULT_MODEL,
+        model: str | None = None,
     ) -> None:
         settings = get_settings()
         _key = api_key or settings.groq_api_key
         if not _key:
             raise ValueError("GROQ_API_KEY is not set.")
         self._client = Groq(api_key=_key)
-        self._model = model
+        # From settings, so a retired model is swapped from .env.
+        self._model = model or settings.groq_fast_model
 
     def evaluate(self, resume_text: str, jd_text: str) -> dict[str, Any]:
         """
