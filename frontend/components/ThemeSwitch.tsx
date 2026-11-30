@@ -51,7 +51,7 @@ export default function ThemeSwitch() {
     aria-label="Appearance"
     orientation="horizontal"
     // The row is a track the three pills sit in; one pill (on) is lit.
-    className="grid w-full grid-cols-3 gap-0.5 rounded-pill bg-hi/[.06] p-[3px] shadow-hairline"
+    className="grid w-full grid-cols-3 gap-0.5 rounded-pill bg-hi/[.06] p-1 shadow-hairline"
     value={choice}
     // Pressing the chosen item again reports an empty value, and the choice stays.
     onValueChange={value => { if (value) pick(value as ThemeChoice) }}

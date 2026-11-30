@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { THEME_KEY } from '../lib/theme'
 import { API_URL, expect, test } from './fixtures'
 
@@ -115,11 +115,98 @@ test('avatar menu closes on Escape and returns focus', async ({ page, errors: _e
   await trigger.click()
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Profile & goals' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
   await expect(trigger).toBeFocused()
+})
+
+/** A disc with someone's initials: the signed-in address is asha@example.com, so "AS". */
+const disc = (scope: Locator) => scope.locator('span[aria-hidden="true"]', { hasText: 'AS' })
+const colourOf = (target: Locator) => target.evaluate(el => getComputedStyle(el).color)
+const fillOf = (target: Locator) => target.evaluate(el => getComputedStyle(el).backgroundColor)
+
+/** Opens the account menu on /applications at a desktop width (or the given one) and returns it. */
+async function openAccountMenu(page: Page, width = 1280) {
+  await signIn(page)
+  await page.setViewportSize({ width, height: 800 })
+  await page.goto('/applications')
+  await account(page).click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  return menu
+}
+
+test('the account menu names the page it opens Settings, as the page is titled', async ({ page, errors: _errors }) => {
+  const menu = await openAccountMenu(page)
+  await expect(menu.getByRole('menuitem', { name: 'Profile & goals' })).toHaveCount(0)
+  const settings = menu.getByRole('menuitem', { name: 'Settings', exact: true })
+  await expect(settings).toHaveAttribute('href', '/settings')
+  await settings.click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1, exact: true })).toBeVisible()
+})
+
+test('the Appearance label is meta, so it is --faint, as the Menu sheet group headings are', async ({ page, errors: _errors }) => {
+  const menu = await openAccountMenu(page)
+  const faint = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.className = 'text-faint'
+    document.body.append(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  })
+  await expect(menu.getByText('Appearance', { exact: true })).toHaveCSS('color', faint)
+})
+
+test('Sign out is an ordinary row, not red: it destroys nothing', async ({ page, errors: _errors }) => {
+  const menu = await openAccountMenu(page)
+  const resume = menu.getByRole('menuitem', { name: 'Resume studio', exact: true })
+  const signOut = menu.getByRole('menuitem', { name: 'Sign out', exact: true })
+  // The ink of the rows above it, and the same fill when it is pointed at.
+  expect(await colourOf(signOut)).toBe(await colourOf(resume))
+  await resume.hover()
+  await expect.poll(() => fillOf(resume)).not.toBe('rgba(0, 0, 0, 0)')
+  const lit = await fillOf(resume)
+  await signOut.hover()
+  await expect.poll(() => fillOf(signOut)).toBe(lit)
+  expect(await colourOf(signOut)).toBe(await colourOf(resume))
+})
+
+test('the avatar is 28px in the bar, 36px on a phone and 40px in the panel, its initials 12px', async ({ page, errors: _errors }) => {
+  const box = (target: Locator) => target.evaluate(el => {
+    const { width, height } = el.getBoundingClientRect()
+    return { width, height, font: getComputedStyle(el).fontSize }
+  })
+  const menu = await openAccountMenu(page)
+  // Radix hides the rest of the page from the accessibility tree while the menu is open, so the bar's disc is found by class.
+  expect(await box(disc(page.locator('.user-trigger')))).toEqual({ width: 28, height: 28, font: '12px' })
+  expect(await box(disc(menu))).toEqual({ width: 40, height: 40, font: '12px' })
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await box(disc(account(page)))).toEqual({ width: 36, height: 36, font: '12px' })
+})
+
+test('the theme switch pads its track 4px, as the nav track does, and sits in an 8px pad', async ({ page, errors: _errors }) => {
+  const padding = (target: Locator) => target.evaluate(el => {
+    const style = getComputedStyle(el)
+    return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]
+  })
+  const menu = await openAccountMenu(page)
+  const track = menu.getByRole('radiogroup', { name: 'Appearance' })
+  expect(await padding(track)).toEqual(['4px', '4px', '4px', '4px'])
+  // (by CSS: Radix hides the rest of the page from the accessibility tree while the menu is open)
+  expect(await padding(page.locator('nav[aria-label="Main"] ul').first())).toEqual(['4px', '4px', '4px', '4px'])
+  const pad = await padding(track.locator('xpath=..'))
+  expect([pad[1], pad[2], pad[3]]).toEqual(['8px', '8px', '8px'])
+})
+
+test('the name block of the panel sits 8 or 12px from its disc', async ({ page, errors: _errors }) => {
+  const menu = await openAccountMenu(page)
+  const gap = await disc(menu).locator('xpath=..').evaluate(el => getComputedStyle(el).columnGap)
+  expect(['8px', '12px']).toContain(gap)
 })
 
 test('the avatar menu can be driven from the keyboard, the theme switch included', async ({ page, errors: _errors }) => {
@@ -128,7 +215,7 @@ test('the avatar menu can be driven from the keyboard, the theme switch included
   await page.goto('/applications')
   await account(page).focus()
   await page.keyboard.press('ArrowDown')
-  const profile = page.getByRole('menuitem', { name: 'Profile & goals' })
+  const profile = page.getByRole('menuitem', { name: 'Settings' })
   await expect(profile).toBeFocused()
   // Up from the first row reaches the theme switch (Radix's own roving focus does not see it), and an arrow there chooses.
   await page.keyboard.press('ArrowUp')

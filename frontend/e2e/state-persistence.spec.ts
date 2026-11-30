@@ -120,12 +120,12 @@ test('filters, selections and unsaved form edits survive navigation on the other
   await expect(page.locator('.status-tabs').getByRole('button', { name: /^Interview\b/ })).toHaveClass(/selected/)
 
   // Profile: an edit that has not been saved.
-  await goTo(page, 'Profile & goals')
+  await goTo(page, 'Settings')
   const headline = page.getByLabel('Professional headline')
   await expect(headline).toBeVisible()
   await headline.fill('Data engineer, streaming systems')
   await goTo(page, 'Find roles')
-  await goTo(page, 'Profile & goals')
+  await goTo(page, 'Settings')
   await expect(headline).toHaveValue('Data engineer, streaming systems')
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
 

@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { THEME_KEY } from '../lib/theme'
 import { API_URL, expect, test } from './fixtures'
 
@@ -57,9 +57,10 @@ type Sent = { method: string; path: string }
  * Signs in with a seeded session and answers what /settings and the shell ask for. `resume: null` is an
  * account with none on file. Deleting the account is always refused (400, the server's own sentence for a
  * wrong password), and `holdDelete` keeps that answer back until the promise settles, so a test can look at
- * the dialog while the request is out.
+ * the dialog while the request is out. `resumeFails` answers the read of the saved resume with a 500, and an
+ * upload is always refused (400) with a sentence of the server's.
  */
-async function signIn(page: Page, { resume = RESUME, holdDelete }: { resume?: typeof RESUME | null; holdDelete?: Promise<void> } = {}): Promise<Sent[]> {
+async function signIn(page: Page, { resume = RESUME, holdDelete, resumeFails = false }: { resume?: typeof RESUME | null; holdDelete?: Promise<void>; resumeFails?: boolean } = {}): Promise<Sent[]> {
   const sent: Sent[] = []
   await page.addInitScript(([token, address]) => {
     try {
@@ -82,7 +83,9 @@ async function signIn(page: Page, { resume = RESUME, holdDelete }: { resume?: ty
       if (request.method() === 'PUT') return json(route, 200, { ...ROUTINE, blocks: (request.postDataJSON() as { blocks: unknown[] }).blocks })
       return json(route, 200, ROUTINE)
     }
-    if (pathname === '/api/v1/resumes/me') return json(route, 200, resume)
+    if (pathname === '/api/auth/password') return route.fulfill({ status: 204, headers: CORS })
+    if (pathname === '/api/v1/resumes/extract-text') return json(route, 400, { detail: 'That file is not a resume.' })
+    if (pathname === '/api/v1/resumes/me') return resumeFails ? json(route, 500, { detail: 'The resume store is down.' }) : json(route, 200, resume)
     if (pathname === '/api/v1/dashboard/overview') return json(route, 200, OVERVIEW)
     if (pathname === '/api/v1/agent/briefing') return json(route, 200, BRIEFING)
     if (pathname === '/api/v1/outreach') return json(route, 200, OUTREACH)
@@ -105,6 +108,25 @@ async function open(page: Page, width: number, theme: 'dark' | 'light' = 'dark')
   await expect(page.getByRole('form', { name: 'Daily routine' })).toBeVisible()
 }
 
+/** A success line is inline beside the button that caused it: to its right, on the same row. */
+async function expectBeside(line: Locator, button: Locator) {
+  await expect(line).toBeVisible()
+  const [l, b] = await Promise.all([line.boundingBox(), button.boundingBox()])
+  if (!l || !b) throw new Error('the line or the button has no box')
+  expect(l.x, 'the line starts after the button ends').toBeGreaterThanOrEqual(b.x + b.width)
+  expect(Math.abs(l.y + l.height / 2 - (b.y + b.height / 2)), 'the line and the button share a row').toBeLessThan(2)
+}
+
+/** An error sits under the last field and above the action row it belongs to. */
+async function expectAbove(line: Locator, row: Locator) {
+  await expect(line).toBeVisible()
+  const [l, r] = await Promise.all([line.boundingBox(), row.boundingBox()])
+  if (!l || !r) throw new Error('the line or the row has no box')
+  expect(l.y + l.height, 'the error ends before the action row begins').toBeLessThanOrEqual(r.y)
+}
+
+const section = (page: Page, id: string) => page.locator(`section[aria-labelledby="${id}"]`)
+
 test('one primary and no helper paragraphs', async ({ page, errors: _errors }) => {
   await signIn(page, { resume: null })
   await open(page, 1280)
@@ -123,6 +145,9 @@ test('one primary and no helper paragraphs', async ({ page, errors: _errors }) =
   await expect(page.getByText('PDF, DOCX or TXT')).toHaveCount(0)
   await expect(page.getByText('You have unsaved changes.')).toHaveCount(0)
   await expect(page.getByText('Your journey so far')).toHaveCount(0)
+
+  // No resume on file is an answer, not a failure: nothing in the Resume section says "error".
+  await expect(section(page, 'settings-resume').getByRole('alert')).toHaveCount(0)
 })
 
 test('sections sit 40 to 48px apart, the hairline inside that', async ({ page, errors: _errors }) => {
@@ -180,10 +205,13 @@ test('delete asks in a dialog', async ({ page, errors: _errors }) => {
   await open(page, 1280)
 
   await page.getByRole('button', { name: 'Delete account', exact: true }).click()
-  const dialog = page.getByRole('dialog')
+  // The dialog is titled by the button that opened it.
+  const dialog = page.getByRole('dialog', { name: 'Delete account', exact: true })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByLabel(/password/i)).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+  // Cancel is the quiet way out (ghost), as the routine's is; the destructive button is the only loud one.
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toHaveAttribute('data-variant', 'ghost')
+  await expect(dialog.getByRole('button', { name: 'Delete everything', exact: true })).toHaveAttribute('data-variant', 'destructive')
   await expect(dialog.getByRole('button', { name: 'Delete everything', exact: true })).toBeVisible()
 
   await page.keyboard.press('Escape')
@@ -220,6 +248,161 @@ test('a refused delete keeps the dialog open with the reason, and nothing closes
   await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeEnabled()
   await expect(dialog.getByRole('button', { name: 'Delete everything', exact: true })).toBeEnabled()
   expect(sent.filter(request => request.method === 'POST' && request.path === '/api/auth/account/delete')).toHaveLength(1)
+})
+
+test('the profile says Saved. beside Save, and its error sits above the row', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  // The server refuses the first save (the browser's own checks of the fields would stop a bad number before the page does).
+  let refuse = true
+  await page.route(url => url.href.startsWith(API_URL) && new URL(url.href).pathname === '/api/v1/profile/', route => {
+    if (refuse && route.request().method() === 'POST') return json(route, 500, { detail: 'The profile store is down.' })
+    return route.fallback()
+  })
+  const profile = section(page, 'settings-profile')
+  const save = profile.getByRole('button', { name: 'Save', exact: true })
+
+  // The error sits under the last field and over the action row.
+  await save.click()
+  await expect(profile.getByRole('alert')).toHaveText('The profile store is down.')
+  await expectAbove(profile.getByRole('alert'), save)
+  await expectAbove(profile.getByLabel('Skills', { exact: true }), profile.getByRole('alert'))
+
+  refuse = false
+  await save.click()
+  await expectBeside(profile.getByRole('status'), save)
+})
+
+test('the routine says Saved. beside Save routine, and its error sits above the actions', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  const form = page.getByRole('form', { name: 'Daily routine' })
+  const add = form.getByRole('button', { name: 'Add a block', exact: true })
+  const saveRoutine = form.getByRole('button', { name: 'Save routine', exact: true })
+
+  // A block with no time cannot be saved: the sentence is under the last block and over the buttons.
+  await form.getByLabel('Time of block 1').fill('')
+  await saveRoutine.click()
+  const problem = form.getByRole('alert')
+  await expect(problem).toHaveText('Give each block a time from 00:00 to 23:59, like 09:00.')
+  await expectAbove(problem, add)
+  await expectAbove(form.getByLabel('Name of block 3'), problem)
+
+  await form.getByLabel('Time of block 1').fill('08:30')
+  await saveRoutine.click()
+  const saved = form.getByRole('status')
+  await expect(saved).toHaveText('Saved.')
+  await expect(problem).toHaveCount(0)
+  await expectBeside(saved, saveRoutine)
+
+  // The next edit makes it untrue, so it goes.
+  await form.getByLabel('Name of block 1').fill('Apply early')
+  await expect(saved).toHaveCount(0)
+})
+
+test('the password form says Password changed. beside its button, and its error sits above', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  const account = section(page, 'settings-account')
+  const change = account.getByRole('button', { name: 'Change password', exact: true })
+  await account.getByLabel('Current password').fill('old-password')
+  await account.getByLabel('New password', { exact: true }).fill('new-password-1')
+  await account.getByLabel('Repeat the new password').fill('new-password-2')
+  await change.click()
+  const problem = account.getByRole('alert')
+  await expect(problem).toHaveText('The new passwords do not match.')
+  await expectAbove(problem, change)
+
+  await account.getByLabel('Repeat the new password').fill('new-password-1')
+  await change.click()
+  const changed = account.getByRole('status')
+  await expect(changed).toHaveText('Password changed.')
+  await expect(problem).toHaveCount(0)
+  await expectBeside(changed, change)
+})
+
+test('a refused upload says why above the resume row', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  const resume = section(page, 'settings-resume')
+  await resume.getByLabel('Resume file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a resume') })
+  const problem = resume.getByRole('alert')
+  await expect(problem).toHaveText('That file is not a resume.')
+  await expectAbove(problem, resume.getByRole('button', { name: 'Replace resume', exact: true }))
+})
+
+test('a resume that fails to load is an error line, not an empty section', async ({ page, errors: _errors }) => {
+  await signIn(page, { resumeFails: true })
+  await open(page, 1280)
+  const resume = section(page, 'settings-resume')
+  await expect(resume.getByRole('alert')).toHaveText('Could not load your resume.')
+  // Nothing is claimed about a file: the way in is still there.
+  await expect(resume.getByRole('button', { name: 'Upload resume', exact: true })).toBeVisible()
+})
+
+test('a checkbox and a switch start their words at the same x', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  // Where a label's own words begin (the control inside it is not part of them).
+  const wordsStart = (label: Locator) => label.evaluate(el => {
+    const text = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+    if (!text) throw new Error('the label has no words of its own')
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    return range.getBoundingClientRect().left
+  })
+  const remote = page.locator('label', { hasText: 'Prefer remote opportunities' })
+  const morning = page.locator('label', { hasText: 'Morning email' })
+  await expect(remote.getByRole('checkbox')).toBeVisible()
+  await expect(morning.getByRole('switch')).toBeVisible()
+  expect(Math.abs((await wordsStart(remote)) - (await wordsStart(morning)))).toBeLessThan(0.5)
+  // Still 44px rows: the label is the tap target.
+  expect((await remote.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  expect((await morning.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+})
+
+test('fields tell autofill what they are', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  await expect(page.getByLabel('Full name')).toHaveAttribute('autocomplete', 'name')
+  // No standard token fits these, so the browser is told to leave them alone.
+  for (const label of ['Professional headline', 'Target roles', 'Preferred locations', 'Years of experience', 'Skills']) {
+    await expect(page.getByLabel(label, { exact: true }), label).toHaveAttribute('autocomplete', 'off')
+  }
+})
+
+test("the title steps up at 700px, the kit's phone edge", async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  const title = page.getByRole('heading', { name: 'Settings', level: 1, exact: true })
+  for (const [width, size] of [[699, '28px'], [700, '32px'], [641, '28px']] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(title, `at ${width}px`).toHaveCSS('font-size', size)
+  }
+})
+
+test("routine blocks: a phone sets blocks 20px apart and a block's own lines 8px, a desktop keeps its 12px", async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 375)
+  const form = page.getByRole('form', { name: 'Daily routine' })
+  const edges = async () => {
+    const [time1, name1, row1, row2] = await Promise.all([
+      form.getByLabel('Time of block 1').boundingBox(),
+      form.getByLabel('Name of block 1').boundingBox(),
+      form.locator('li').nth(0).boundingBox(),
+      form.locator('li').nth(1).boundingBox(),
+    ])
+    if (!time1 || !name1 || !row1 || !row2) throw new Error('a routine row has no box')
+    return { inside: name1.y - (time1.y + time1.height), between: row2.y - (row1.y + row1.height) }
+  }
+  // Wrapped: time and kind over name and Remove.
+  const phone = await edges()
+  expect(phone.inside).toBeCloseTo(8, 0)
+  expect(phone.between).toBeGreaterThanOrEqual(20)
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  // One line a block on a desktop, so only the 12px between blocks is left to measure.
+  expect((await edges()).between).toBeCloseTo(12, 0)
 })
 
 for (const theme of ['dark', 'light'] as const) {

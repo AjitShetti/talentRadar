@@ -43,8 +43,16 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   </div>
 }
 
-/** A switch or a checkbox with its words. The label is the row: it is the tap target (44px) and takes the click. */
-const toggleRow = 'flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-foreground'
+/**
+ * A switch or a checkbox with its words. The label is the row: it is the tap target (44px) and takes the
+ * click. The control sits in a slot as wide as the Switch (42px), so the words of every row start at the same x.
+ */
+function ToggleRow({ label, children }: { label: string; children: ReactNode }) {
+  return <Label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-foreground">
+    <span className="flex w-[42px] shrink-0 items-center">{children}</span>
+    {label}
+  </Label>
+}
 
 export default function SettingsPage() {
   // Fields are persisted, and marked dirty on the first edit, so edits made
@@ -77,7 +85,6 @@ export default function SettingsPage() {
   // The routine has its own form and its own save, apart from the profile's.
   const [routine, setRoutine] = useState<Routine | null>(null)
   const [routineError, setRoutineError] = useState('')
-  const [routineSaved, setRoutineSaved] = useState(false)
 
   useEffect(() => {
     api.routine.get().then(setRoutine).catch(() => setRoutineError('Could not load your routine.'))
@@ -86,7 +93,7 @@ export default function SettingsPage() {
     // below, so it is loaded and replaced right here alongside them.
     api.resumes.me().then(saved => {
       if (saved) { setResumeName(saved.filename); setResumeSavedAt(saved.updated_at) }
-    }).catch(() => {})
+    }).catch(() => setResumeError('Could not load your resume.'))
 
     api.profile.get().then(result => {
       setMailEnabled(Boolean(result.mail_enabled))
@@ -103,11 +110,6 @@ export default function SettingsPage() {
       setGoal(goalFromSentence(profile.career_goals) ?? '')
     }).catch(err => setError(err instanceof Error ? err.message : 'Could not load profile.'))
   }, [])
-
-  function routineSavedAs(saved: Routine) {
-    publishRoutine(saved, currentEmail())
-    setRoutineSaved(true)
-  }
 
   function list(value: string) { return value.split(',').map(v => v.trim()).filter(Boolean) }
 
@@ -158,7 +160,7 @@ export default function SettingsPage() {
     <header className="day-title">
       <div className="day-head">
         {/* Rule 5's page title (28–32px, w600). `.day-h1` is wider than that and is shared by pages not yet moved. */}
-        <h1 className="m-0 font-display text-[28px] font-semibold leading-[1.15] min-[641px]:text-[32px]">Settings</h1>
+        <h1 className="m-0 font-display text-[28px] font-semibold leading-[1.15] min-[700px]:text-[32px]">Settings</h1>
       </div>
     </header>
 
@@ -171,34 +173,32 @@ export default function SettingsPage() {
           </div>
           <div className="grid gap-x-4 gap-y-5 min-[700px]:grid-cols-2">
             <Field id="settings-name" label="Full name">
-              <Input id="settings-name" value={name} onChange={e => edit(setName)(e.target.value)} />
+              <Input id="settings-name" autoComplete="name" value={name} onChange={e => edit(setName)(e.target.value)} />
             </Field>
             <Field id="settings-headline" label="Professional headline">
-              <Input id="settings-headline" value={headline} onChange={e => edit(setHeadline)(e.target.value)} placeholder="e.g. Product designer focused on fintech" />
+              <Input id="settings-headline" autoComplete="off" value={headline} onChange={e => edit(setHeadline)(e.target.value)} placeholder="e.g. Product designer focused on fintech" />
             </Field>
             <Field id="settings-roles" label="Target roles">
-              <Input id="settings-roles" value={roles} onChange={e => edit(setRoles)(e.target.value)} placeholder="Product Designer, UX Researcher" />
+              <Input id="settings-roles" autoComplete="off" value={roles} onChange={e => edit(setRoles)(e.target.value)} placeholder="Product Designer, UX Researcher" />
             </Field>
             <Field id="settings-locations" label="Preferred locations">
-              <Input id="settings-locations" list="settings-cities" value={locations} onChange={e => edit(setLocations)(e.target.value)} placeholder="Bengaluru, Remote" />
+              <Input id="settings-locations" autoComplete="off" list="settings-cities" value={locations} onChange={e => edit(setLocations)(e.target.value)} placeholder="Bengaluru, Remote" />
               <datalist id="settings-cities">{INDIAN_CITIES.map(city => <option key={city} value={city} />)}</datalist>
             </Field>
             <Field id="settings-years" label="Years of experience">
-              <Input id="settings-years" type="number" min={0} max={60} step={0.5} value={years} onChange={e => edit(setYears)(e.target.value)} placeholder="e.g. 4" />
+              <Input id="settings-years" autoComplete="off" type="number" min={0} max={60} step={0.5} value={years} onChange={e => edit(setYears)(e.target.value)} placeholder="e.g. 4" />
             </Field>
             <Field id="settings-skills" label="Skills">
-              <Input id="settings-skills" value={skills} onChange={e => edit(setSkills)(e.target.value)} placeholder="Figma, User research, Systems thinking" />
+              <Input id="settings-skills" autoComplete="off" value={skills} onChange={e => edit(setSkills)(e.target.value)} placeholder="Figma, User research, Systems thinking" />
             </Field>
           </div>
           <div className="grid">
-            <Label className={toggleRow}>
+            <ToggleRow label="Prefer remote opportunities">
               <Checkbox checked={remote} onCheckedChange={checked => edit(setRemote)(checked === true)} />
-              Prefer remote opportunities
-            </Label>
-            {mailEnabled && <Label className={toggleRow}>
+            </ToggleRow>
+            {mailEnabled && <ToggleRow label="Morning email">
               <Switch checked={digest} onCheckedChange={edit(setDigest)} />
-              Morning email
-            </Label>}
+            </ToggleRow>}
           </div>
           {error && <p className="form-error m-0" role="alert">{error}</p>}
           <div className="flex flex-wrap items-center gap-3">
@@ -211,13 +211,11 @@ export default function SettingsPage() {
 
       <PageSection id="settings-day" title="Day">
         {routineError && <p className="form-error m-0" role="alert">{routineError}</p>}
-        {routine && <div onInput={() => setRoutineSaved(false)} onClick={() => setRoutineSaved(false)}>
-          <RoutineEditor initial={routine.blocks} onSaved={routineSavedAs} />
-        </div>}
-        {routineSaved && <p className="success-message m-0 w-fit" role="status">Saved.</p>}
+        {routine && <RoutineEditor initial={routine.blocks} onSaved={saved => publishRoutine(saved, currentEmail())} />}
       </PageSection>
 
       <PageSection id="settings-resume" title="Resume">
+        {resumeError && <p className="form-error m-0" role="alert">{resumeError}</p>}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           {resumeName && <div className="grid min-w-0 gap-1">
             {resumeSavedAt && <p className="m-0 text-[13px] text-faint">Saved {formatDate(resumeSavedAt)}</p>}
@@ -228,7 +226,6 @@ export default function SettingsPage() {
           </Button>
           <input ref={resumeInput} type="file" accept=".pdf,.docx,.txt" hidden aria-label="Resume file" onChange={handleResume} />
         </div>
-        {resumeError && <p className="form-error m-0" role="alert">{resumeError}</p>}
       </PageSection>
 
       <AccountSection />
@@ -293,9 +290,9 @@ function AccountSection() {
         <Input id="account-repeat" type="password" autoComplete="new-password" required value={repeat} onChange={e => setRepeat(e.target.value)} />
       </Field>
       {pwError && <p className="form-error m-0" role="alert">{pwError}</p>}
-      {pwMessage && <p className="success-message m-0" role="status">{pwMessage}</p>}
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="secondary" disabled={pwBusy}>{pwBusy ? 'Changing…' : 'Change password'}</Button>
+        {pwMessage && <p className="success-message m-0" role="status">{pwMessage}</p>}
       </div>
     </form>
 
@@ -309,7 +306,7 @@ function AccountSection() {
         </DialogTrigger>
         <DialogContent closeDisabled={delBusy}>
           <DialogHeader>
-            <DialogTitle>Delete your account</DialogTitle>
+            <DialogTitle>Delete account</DialogTitle>
             <DialogDescription>{DELETE_WARNING}</DialogDescription>
           </DialogHeader>
           <form className="grid gap-4" onSubmit={deleteAccount}>
@@ -319,7 +316,7 @@ function AccountSection() {
             {delError && <p className="form-error m-0" role="alert">{delError}</p>}
             <DialogFooter>
               <DialogClose asChild>
-                <Button type="button" variant="secondary" size="sm" disabled={delBusy}>Cancel</Button>
+                <Button type="button" variant="ghost" size="sm" disabled={delBusy}>Cancel</Button>
               </DialogClose>
               <Button type="submit" variant="destructive" size="sm" disabled={delBusy}>{delBusy ? 'Deleting…' : 'Delete everything'}</Button>
             </DialogFooter>

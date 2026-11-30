@@ -211,13 +211,22 @@ function PagesSheet({ current, open, setOpen }: { current: string | null; open: 
 
 const nameKey = (email: string) => `tr.name:${email}`
 
-/** The disc with someone's initials. `.top-avatar` is the 32px base; a caller resizes it with a `!` utility. */
-function Avatar({ initials, className }: { initials: string; className?: string }) {
-  return <span className={cn('top-avatar', className)} aria-hidden="true">{initials}</span>
+/** How big the disc is: 28px in the bar (36px below 700px, as a control is), 40px in the account panel. */
+const AVATAR_SIZE = {
+  trigger: 'h-7 w-7 max-[699px]:h-9 max-[699px]:w-9',
+  panel: 'h-10 w-10',
+} as const
+
+/** The disc with someone's initials, 12px in either size. */
+function Avatar({ initials, size }: { initials: string; size: keyof typeof AVATAR_SIZE }) {
+  return <span
+    className={cn('grid shrink-0 place-items-center rounded-full bg-[image:var(--avatar-bg)] font-sans text-xs font-semibold leading-none tracking-normal text-foreground shadow-[inset_0_0_0_1.5px_rgb(var(--hi)/.14)]', AVATAR_SIZE[size])}
+    aria-hidden="true"
+  >{initials}</span>
 }
 
 /**
- * The account menu: who is signed in, the theme, their profile and resume, the tour and sign out. A
+ * The account menu: who is signed in, the theme, settings and the resume studio, the tour and sign out. A
  * DropdownMenu, so Radix owns Escape (focus returns to the trigger), the arrow keys and the outside click.
  * The Appearance switch is a radio group inside it, which Radix's roving focus does not see, so Up and Down
  * hand over to it and back (`bridge`).
@@ -276,8 +285,8 @@ function UserMenu({ email }: { email: string }) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
       {/* `user-trigger` carries no style: it is the name the e2e specs find the avatar button by. */}
-      <Button ref={triggerRef} variant="secondary" className="user-trigger gap-2 pl-0.5 pr-3 max-[699px]:pl-1" aria-label={`Account menu for ${display}`}>
-        <Avatar initials={initials} className="!h-7 !w-7 !text-[11px] max-[699px]:!h-9 max-[699px]:!w-9" />
+      <Button ref={triggerRef} variant="secondary" className="user-trigger gap-2 pl-1 pr-3" aria-label={`Account menu for ${display}`}>
+        <Avatar initials={initials} size="trigger" />
         <span className="max-w-[120px] truncate font-medium max-[900px]:hidden">{display.split(' ')[0]}</span>
         <i className="caret text-faint" aria-hidden="true" />
       </Button>
@@ -295,8 +304,8 @@ function UserMenu({ email }: { email: string }) {
         window.dispatchEvent(new Event(TOUR_EVENT))
       }}
     >
-      <div className="flex items-center gap-2.5 px-2 pb-3 pt-2">
-        <Avatar initials={initials} className="!h-[38px] !w-[38px] !text-[13px]" />
+      <div className="flex items-center gap-3 px-2 pb-3 pt-2">
+        <Avatar initials={initials} size="panel" />
         <div className="min-w-0">
           <strong className="block truncate text-sm font-semibold">{display}</strong>
           <small className="mt-0.5 block truncate text-xs text-faint">{email}</small>
@@ -304,13 +313,13 @@ function UserMenu({ email }: { email: string }) {
       </div>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>Appearance</DropdownMenuLabel>
-      <div className="px-1.5 pb-1.5"><ThemeSwitch /></div>
+      <div className="px-2 pb-2"><ThemeSwitch /></div>
       <DropdownMenuSeparator />
-      <DropdownMenuItem asChild><Link href="/settings">Profile &amp; goals</Link></DropdownMenuItem>
+      <DropdownMenuItem asChild><Link href="/settings">Settings</Link></DropdownMenuItem>
       <DropdownMenuItem asChild><Link href="/resume-studio">Resume studio</Link></DropdownMenuItem>
       <DropdownMenuItem onSelect={() => { afterClose.current = 'tour' }}>Take the tour</DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem className="text-danger focus:bg-danger-soft focus:text-danger" onSelect={leave}>Sign out</DropdownMenuItem>
+      <DropdownMenuItem onSelect={leave}>Sign out</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
 }

@@ -155,7 +155,7 @@ const DropdownMenuLabel = React.forwardRef<
     ref={ref}
     data-ui
     className={cn(
-      "px-3 py-1.5 text-xs font-semibold text-muted-foreground",
+      "px-3 py-1.5 text-xs font-semibold text-faint",
       inset && "pl-9",
       className
     )}

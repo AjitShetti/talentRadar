@@ -40,7 +40,7 @@ const IN_GROUP: Record<string, string> = {
   Practice: 'Prep', 'Mock interviews': 'Prep',
 }
 /** Pages reached from the account menu. */
-const IN_ACCOUNT = ['Profile & goals', 'Resume studio']
+const IN_ACCOUNT = ['Settings', 'Resume studio']
 
 /** The avatar button. Its class, `user-trigger`, is what the specs have always found it by, and it stays. */
 const accountButton = (page: Page) => page.locator('.user-trigger')
