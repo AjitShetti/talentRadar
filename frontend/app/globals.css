@@ -12,7 +12,11 @@
    True black ground, layered greys for anything that sits on it, bright white
    type. Colour stays out of the ground: azure is for what is interactive, salmon
    only marks what says "this needs you" and is never a button, and the system
-   colours keep meaning state.
+   colours keep meaning state. The one exception is the dot matrix
+   (components/DotGround.tsx): azure and salmon dots, never a mix, that thicken
+   and warm with today's load, keep clear of every word, button, the nav and the
+   day line, and drift slowly; it is the one ambient motion, and it holds still
+   for reduced motion.
    Controls are pills; panels are generously rounded; motion is short, eased
    out, and settles with a little spring rather than snapping.
    SF Pro on Apple devices (system stack), Inter everywhere else.
