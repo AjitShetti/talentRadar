@@ -33,13 +33,13 @@ first-party list; `strict = true` for mypy.
 
 ### Rules kept on purpose
 
-These rules are right. The code breaks them, so the code should change, not the
-rule. Don't soften them to match the code.
+These rules are right, and the code broke them, so the code was fixed and the
+rule left as written. Don't soften them to match the code.
 
-| Rule | Where the code breaks it | Reason it stays |
+| Rule | What broke it, and the fix | Reason it stays |
 |---|---|---|
-| "Never write `datetime.now()` into `posted_at`/`source_posted_at`" | `ingestion/parsers/schemas.py` (`to_job_kwargs`), `ingestion/scrapers/indian_boards_scraper.py`, `ingestion/scrapers/stealth_boards_scraper.py` | A made-up publish date makes rows look posted today and misleads recency and staleness. The fix is in code. The `to_job_kwargs` comment says trend date-range queries rely on the value, so they need `coalesce(posted_at, created_at)` first. |
-| "Groq model ids live in `config/settings.py` … don't hardcode them" | `_DEFAULT_MODEL` in `agents/evaluator.py`, `agents/learning_path.py` and `ingestion/parsers/jd_parser.py` | A retired model has to be swappable from `.env`. The fix is to read `settings.groq_fast_model`. |
+| "Never write `datetime.now()` into `posted_at`/`source_posted_at`" | `to_job_kwargs` in `ingestion/parsers/schemas.py` and the LinkedIn, Freshersworld, Naukri, Indeed and Instahyre scrapers stamped the clock. They now leave `posted_at` empty. `tests/test_source_contracts.py::test_no_source_stamps_the_clock_as_a_publish_date` and `tests/test_ingestion.py` hold the rule. | A made-up publish date makes a row look posted today. The UI sends no date filter, and recency ranking already falls back to `created_at`. |
+| "Groq model ids live in `config/settings.py` … don't hardcode them" | `JDParser`, `CandidateEvaluator` and `LearningPathGenerator` had a `_DEFAULT_MODEL` of their own. They now default to `settings.groq_fast_model`, which `tests/test_model_settings.py` checks. | A retired model has to be swappable from `.env`. |
 
 ### Open: left for the owner to decide
 
