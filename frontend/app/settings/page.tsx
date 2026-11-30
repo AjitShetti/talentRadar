@@ -243,6 +243,16 @@ function AccountSection() {
   const [pwBusy, setPwBusy] = useState(false); const [pwMessage, setPwMessage] = useState(''); const [pwError, setPwError] = useState('')
   const [deleting, setDeleting] = useState(false); const [confirmPassword, setConfirmPassword] = useState('')
   const [delBusy, setDelBusy] = useState(false); const [delError, setDelError] = useState('')
+  const deletePassword = useRef<HTMLInputElement>(null)
+
+  // Submitting disables the button that had focus, and focus falls to the page behind: after a refusal it
+  // goes back to the password, which is what is retyped.
+  useEffect(() => {
+    if (!delBusy && delError) deletePassword.current?.focus()
+  }, [delBusy, delError])
+
+  // An edit makes the last "Password changed." untrue, as it does the profile's and the routine's "Saved.".
+  const editPassword = (set: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => { set(e.target.value); setPwMessage('') }
 
   async function changePassword(e: FormEvent) {
     e.preventDefault()
@@ -282,13 +292,13 @@ function AccountSection() {
   return <PageSection id="settings-account" title="Account">
     <form className="grid max-w-sm gap-5" onSubmit={changePassword}>
       <Field id="account-current" label="Current password">
-        <Input id="account-current" type="password" autoComplete="current-password" required value={current} onChange={e => setCurrent(e.target.value)} />
+        <Input id="account-current" type="password" autoComplete="current-password" required value={current} onChange={editPassword(setCurrent)} />
       </Field>
       <Field id="account-new" label="New password">
-        <Input id="account-new" type="password" autoComplete="new-password" minLength={8} required value={next} onChange={e => setNext(e.target.value)} placeholder="At least 8 characters" />
+        <Input id="account-new" type="password" autoComplete="new-password" minLength={8} required value={next} onChange={editPassword(setNext)} placeholder="At least 8 characters" />
       </Field>
       <Field id="account-repeat" label="Repeat the new password">
-        <Input id="account-repeat" type="password" autoComplete="new-password" required value={repeat} onChange={e => setRepeat(e.target.value)} />
+        <Input id="account-repeat" type="password" autoComplete="new-password" required value={repeat} onChange={editPassword(setRepeat)} />
       </Field>
       {pwError && <p className="form-error m-0" role="alert">{pwError}</p>}
       <div className="flex flex-wrap items-center gap-3">
@@ -312,7 +322,7 @@ function AccountSection() {
           </DialogHeader>
           <form className="grid gap-4" onSubmit={deleteAccount}>
             <Field id="delete-password" label="Password">
-              <Input id="delete-password" type="password" autoComplete="current-password" required autoFocus value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
+              <Input id="delete-password" ref={deletePassword} type="password" autoComplete="current-password" required autoFocus value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
             </Field>
             {delError && <p className="form-error m-0" role="alert">{delError}</p>}
             <DialogFooter>

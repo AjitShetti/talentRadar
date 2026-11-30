@@ -68,6 +68,22 @@ test('the Radix packages are pinned, and each layer internal installs once', () 
   expect(copies.filter(c => c.found.length !== 1), 'each is installed exactly once').toEqual([])
 })
 
+test('the shell draws its trigger buttons plain and loads the account menu and the Menu sheet on demand', () => {
+  // Radix's dropdown menu and dialog are ~25 kB of first-load JavaScript on every page, for two things
+  // closed on nearly every view. A closed menu ships only its button: the menu (AccountMenu) and the sheet
+  // (PagesSheet) are fetched when the button is first pointed at, focused or pressed. A static import of
+  // either kit file from the eagerly loaded shell pulls them back into the first load.
+  const eager = ['components/AppShell.tsx', 'components/AccountTrigger.tsx', 'components/PagesButton.tsx', 'components/Avatar.tsx', 'lib/nav.ts']
+  // `import type` is erased by the compiler and costs nothing, so it is not counted.
+  const imports = (file: string) => read(file).split('\n').filter(line => /^import /.test(line) && !/^import type /.test(line))
+  const heavy = /@\/components\/(ui\/(dropdown-menu|sheet|dialog)|AccountMenu|PagesSheet|ThemeSwitch)'/
+  const offenders = eager.filter(file => imports(file).some(line => heavy.test(line)))
+  expect(offenders, 'these import the menu or the sheet at the top').toEqual([])
+  const shell = read('components/AppShell.tsx')
+  expect(shell).toContain("import('@/components/AccountMenu')")
+  expect(shell).toContain("import('@/components/PagesSheet')")
+})
+
 test('preflight stays off', () => {
   // Preflight resets every element on the page, and the 3,500 lines of CSS written without it
   // would all move. shadcn elements get their border defaults from [data-ui] instead.
@@ -121,6 +137,21 @@ test('cn lets the pill radius and the spring easing replace their neighbours', (
   expect(cn('rounded-md', 'rounded-pill')).toBe('rounded-pill')
   expect(cn('ease-out', 'ease-spring')).toBe('ease-spring')
   expect(cn('bg-card p-2', 'bg-muted')).toBe('p-2 bg-muted')
+})
+
+test('cn knows the custom shadows, and a shadow colour is not taken for one', () => {
+  // tailwind-merge reads `shadow-<anything it does not know>` as a shadow colour, so an unregistered
+  // `shadow-pop` lived beside `shadow-md`, and `shadow-azure/20` replaced `shadow-hairline`.
+  expect(cn('shadow-shine', 'shadow-hairline')).toBe('shadow-hairline')
+  expect(cn('shadow-md', 'shadow-pop')).toBe('shadow-pop')
+  expect(cn('shadow-pop', 'shadow-md')).toBe('shadow-md')
+  expect(cn('shadow-hairline', 'shadow-azure/20')).toBe('shadow-hairline shadow-azure/20')
+  const named = Object.keys((config.theme?.extend as { boxShadow: Record<string, string> }).boxShadow)
+  expect(named.length, 'tailwind.config.ts names its shadows').toBeGreaterThan(0)
+  for (const name of named) {
+    expect(cn('shadow-md', `shadow-${name}`), `shadow-${name} replaces a size`).toBe(`shadow-${name}`)
+    expect(cn(`shadow-${name}`, 'shadow-azure/20'), `shadow-${name} keeps a colour beside it`).toBe(`shadow-${name} shadow-azure/20`)
+  }
 })
 
 test('components/ui imports no icon and marks every control with data-ui', () => {

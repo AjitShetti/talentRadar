@@ -40,7 +40,7 @@ References captured 2026-11-30 at 1440×900 and at 375×812 (dark scheme request
 
 ## Components
 
-Build a page from `frontend/components/ui` and `frontend/components/magicui`. In dev, `/dev/ui` shows every piece. Don't hand-write a control: if a page needs one the kit lacks, add it to the kit.
+Build a page from `frontend/components/ui` and `frontend/components/magicui`. In dev, `/dev/ui` shows every piece. Controls come from the kit: if a page needs one the kit lacks, add it to the kit. A layout helper only one page uses (a field row, a toggle row, a menu-row recipe) may live with that page until a second page needs it, and then it moves into the kit.
 
 - **A long page is `PageSection`s.** Each is a hairline, a 20px heading and what it holds, 45px from one to the next (rule 9).
 - **State lines go where the eye already is.** An error sits under the last field and above the action row (`role="alert"`). A success sits inline, right of the button that caused it (`role="status"`).

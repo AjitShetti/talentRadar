@@ -247,6 +247,8 @@ test('a refused delete keeps the dialog open with the reason, and nothing closes
   await expect(password).toHaveValue('not-my-password')
   await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeEnabled()
   await expect(dialog.getByRole('button', { name: 'Delete everything', exact: true })).toBeEnabled()
+  // Submitting disabled the button that had focus, and focus fell to <body>: it goes back to the password to retype.
+  await expect(password).toBeFocused()
   expect(sent.filter(request => request.method === 'POST' && request.path === '/api/auth/account/delete')).toHaveLength(1)
 })
 
@@ -319,6 +321,10 @@ test('the password form says Password changed. beside its button, and its error 
   await expect(changed).toHaveText('Password changed.')
   await expect(problem).toHaveCount(0)
   await expectBeside(changed, change)
+
+  // The next edit makes it untrue, as it does the profile's and the routine's Saved.
+  await account.getByLabel('Current password').fill('x')
+  await expect(changed).toHaveCount(0)
 })
 
 test('a refused upload says why above the resume row', async ({ page, errors: _errors }) => {
@@ -362,6 +368,27 @@ test('a checkbox and a switch start their words at the same x', async ({ page, e
   // Still 44px rows: the label is the tap target.
   expect((await remote.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   expect((await morning.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+})
+
+test('clicking the words of a checkbox row or a switch row toggles its control', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await open(page, 1280)
+  // The 44px row is only a tap target if the label hands the click on to its control.
+  const remote = page.locator('label', { hasText: 'Prefer remote opportunities' })
+  const checkbox = remote.getByRole('checkbox')
+  const before = await checkbox.getAttribute('aria-checked')
+  await remote.getByText('Prefer remote opportunities', { exact: true }).click()
+  await expect(checkbox).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true')
+  await remote.getByText('Prefer remote opportunities', { exact: true }).click()
+  await expect(checkbox).toHaveAttribute('aria-checked', before ?? 'false')
+
+  const morning = page.locator('label', { hasText: 'Morning email' })
+  const toggle = morning.getByRole('switch')
+  const was = await toggle.getAttribute('aria-checked')
+  await morning.getByText('Morning email', { exact: true }).click()
+  await expect(toggle).toHaveAttribute('aria-checked', was === 'true' ? 'false' : 'true')
+  await morning.getByText('Morning email', { exact: true }).click()
+  await expect(toggle).toHaveAttribute('aria-checked', was ?? 'false')
 })
 
 test('fields tell autofill what they are', async ({ page, errors: _errors }) => {

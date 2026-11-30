@@ -6,6 +6,9 @@ import { THEME_KEY } from '../lib/theme'
  * that renders each one in every variant and size. Needs no account and no API. The rules that
  * need no browser are in ui-kit.rules.spec.ts. `open` asks for reduced motion unless a test says
  * otherwise, so only the tests of motion itself see anything move.
+ *
+ * /dev/ui is a 404 in a production build, so this spec needs `next dev` (which `npx playwright test`
+ * starts) or a non-production build, and fails fast on the missing gallery against `next start`.
  */
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -162,6 +165,17 @@ test('sheet close is a word', async ({ page }) => {
   expect(await close.textContent()).toBe('Close')
   await close.click()
   await expect(sheet(page)).toBeHidden()
+})
+
+test('dialog and sheet titles are semibold, as rule 5 says', async ({ page }) => {
+  await open(page, 1440)
+  const weight = (title: Locator) => title.evaluate(el => getComputedStyle(el).fontWeight)
+  await button(page, 'Open sheet').click()
+  expect(await weight(sheet(page).getByRole('heading', { name: 'Saved search' }))).toBe('600')
+  await page.keyboard.press('Escape')
+  await expect(sheet(page)).toBeHidden()
+  await button(page, 'Open dialog').click()
+  expect(await weight(sheet(page).getByRole('heading', { name: 'Delete this search?' }))).toBe('600')
 })
 
 test('dialog closes with the same word', async ({ page }) => {
