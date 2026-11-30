@@ -1303,7 +1303,7 @@ body{position:relative}
 .editor-section-title{flex:1;min-width:0}
 .editor-section-title strong{display:block;font:600 14px var(--font-display);letter-spacing:-.2px;color:var(--ink)}
 .editor-section-title span{display:block;font:11px var(--font-label);letter-spacing:.5px;color:var(--faint);margin-top:3px}
-.editor-section-card.hidden .editor-section-title strong{color:var(--faint)}
+.editor-section-card.is-hidden .editor-section-title strong{color:var(--faint)}
 .editor-icon-btn{background:transparent;color:var(--muted);padding:5px 7px;font:500 12px var(--font-text);border-radius:10px;display:inline-flex;align-items:center;justify-content:center;transition:color .15s,background .15s}
 .editor-icon-btn:hover{color:var(--accent-dark);background:var(--accent-soft)}
 .editor-icon-btn:disabled{opacity:.35;cursor:default;background:transparent;color:var(--muted)}
