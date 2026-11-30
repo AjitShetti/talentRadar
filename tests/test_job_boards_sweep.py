@@ -924,7 +924,8 @@ async def test_nothing_due_returns_zeros_without_a_client_or_a_size_query(
         raise AssertionError("size was asked for with nothing to read")
 
     monkeypatch.setattr(sweep, "database_size_bytes", boom)
-    await add_board(factory, next_read_at=NOW + timedelta(days=1))
+    # sweep() reads the real clock, so "not due yet" must be measured from it, not from NOW.
+    await add_board(factory, next_read_at=datetime.now(UTC) + timedelta(days=1))
     await add_board(factory, "lever", "gone-one", status="gone")
 
     result = await run_sweep(clock=fake_time.clock, sleep=fake_time.sleep)
