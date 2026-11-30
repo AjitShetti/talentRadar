@@ -125,6 +125,55 @@ test('phone nav is a Menu sheet', async ({ page, errors: _errors }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
 
+test('the Menu button says it opens a dialog before the sheet has loaded, and Escape returns focus to it', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/applications')
+  const menu = page.getByRole('button', { name: 'Menu', exact: true })
+  await expect(menu).toHaveAttribute('aria-haspopup', 'dialog')
+  await expect(menu).toHaveAttribute('aria-expanded', 'false')
+  await menu.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  // (by its hook: Radix hides the rest of the page from the accessibility tree while the sheet is open)
+  const button = page.locator('[data-tour="menu"]')
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(menu).toBeFocused()
+  await expect(menu).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('Enter and Space on the avatar open the menu on its first row, before and after it has loaded', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  const first = page.getByRole('menuitem', { name: 'Settings' })
+  for (const key of ['Enter', 'Space']) {
+    await account(page).focus()
+    await page.keyboard.press(key)
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(account(page)).toBeFocused()
+  }
+})
+
+test('an avatar whose menu chunk will not load reloads the page instead of doing nothing', async ({ page, errors: _errors }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/applications')
+  // A tab opened before a deploy asks for a chunk that is gone.
+  let blocked = 0
+  await page.route(/AccountMenu/, route => { blocked += 1; return route.abort() })
+  await page.evaluate(() => { (window as unknown as { beforeReload?: boolean }).beforeReload = true })
+  await account(page).click()
+  // A reload is a new window: the marker set before the press is gone.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false)).toBe(false)
+  expect(blocked).toBeGreaterThan(0)
+  await page.unroute(/AccountMenu/)
+  await expect(account(page)).toBeVisible()
+})
+
 test('on a phone the tour points at the Menu button for Job hunt and for Prep, which the bar hides', async ({ page, errors: _errors }) => {
   await signIn(page)
   await page.setViewportSize({ width: 375, height: 812 })

@@ -140,7 +140,7 @@ function NavBar({ current, group, setGroup }: { current: string | null; group: s
 function PagesMenu({ current, open, setOpen }: { current: string | null; open: boolean; setOpen: (open: boolean) => void }) {
   const { Component: PagesSheet, preload, mount } = useLazyComponent(loadPagesSheet)
   if (PagesSheet) return <PagesSheet current={current} open={open} setOpen={setOpen} />
-  return <PagesButton onPointerEnter={preload} onFocus={preload} onClick={() => { setOpen(true); void mount() }} />
+  return <PagesButton aria-haspopup="dialog" aria-expanded="false" onPointerEnter={preload} onFocus={preload} onClick={() => { setOpen(true); void mount() }} />
 }
 
 const nameKey = (email: string) => `tr.name:${email}`
