@@ -445,7 +445,6 @@ label:has(+ .file-input:disabled){opacity:.55;cursor:default}
 .card-form .primary-button{margin-top:20px}
 .toggle-row{flex-direction:row!important;align-items:center;gap:9px!important}
 .toggle-row input{width:auto}
-.settings-form{margin-bottom:44px}
 
 /* ── Search ──────────────────────────────────────────────────────────────── */
 .search-form{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:9px 10px 9px 14px;display:flex;align-items:center;gap:10px;margin-bottom:0;box-shadow:0 6px 18px rgb(0 0 0 / calc(.3 * var(--shade)))}
@@ -713,11 +712,8 @@ label:has(+ .file-input:disabled){opacity:.55;cursor:default}
 .result-panel{min-height:0}
 .result-empty{min-height:300px}
 .generated-copy{font:12px/1.6 var(--font-label);white-space:pre-wrap;word-break:break-word;color:var(--ink);margin:13px 0 0;max-height:470px;overflow:auto}
-.resume-upload{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .upload-trigger{width:auto;cursor:pointer}
-.card-form label.upload-trigger{display:inline-flex;flex-direction:row;padding:10px 18px;color:var(--ink);font:500 13.5px var(--font-text)}
 .setup-section{margin-bottom:22px}
-.resume-status{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--success-dark);background:var(--success-soft);border:1px solid var(--success-border);padding:8px 10px;border-radius:10px;margin:8px 0}
 .job-picker{width:100%;margin-bottom:10px}
 .resume-text-area{min-height:120px!important}
 .prepare-hint{margin-top:10px;text-align:center}
@@ -1085,17 +1081,10 @@ details.voice-transcript>summary::-webkit-details-marker{display:none}
 .weak-moment small{font:11px var(--font-label);color:var(--faint);text-transform:capitalize}
 @media(max-width:800px){.insight-split{grid-template-columns:1fr;gap:22px}.trend-bars{display:none}}
 
-/* Resume upload in Profile & Goals / onboarding + the dashboard's skill-focus panel */
-.resume-goals-card,.routine-card{max-width:600px;border-top:1px solid var(--line-soft);padding-top:30px}
-.routine-card{margin-bottom:44px}
-.resume-goals-card h2,.routine-card h2{font:600 18px var(--font-display);margin:8px 0 8px;letter-spacing:-.4px}
-.resume-goals-card .muted-copy,.routine-card .muted-copy{margin:0 0 16px}
-.resume-goals-card .account-delete-title{margin-top:30px}
-.account-delete-actions{display:flex;gap:12px;align-items:center;justify-content:flex-end}
+/* Resume upload in onboarding + the dashboard's skill-focus panel */
 .onboarding-resume{border-top:1px solid var(--line-soft);padding:17px 0;margin-bottom:0}
 .field-label{display:block;font:600 11.5px var(--font-display);letter-spacing:-.005em;color:var(--faint);margin-bottom:9px}
 .field-label small{display:block;font:400 11px var(--font-text);letter-spacing:0;text-transform:none;color:var(--muted);margin-top:5px}
-.upload-hint{font-size:11px;color:var(--muted)}
 .focus-headline{font-size:12px;line-height:1.6;color:var(--ink);margin:0 0 4px}
 .focus-cta{width:auto;margin-top:14px;cursor:pointer}
 .focus-source{font-size:11px;color:var(--faint);margin:12px 0 0}
@@ -2289,8 +2278,6 @@ p.pack-hint{margin:8px 0 0}
 .auth-form input:hover,.card-form input:hover{background:var(--field-hover)}
 .auth-form input:focus,.card-form input:focus,.resume-form input:focus,.resume-form textarea:focus,.select-grid select:focus,.job-picker:focus,.card-form select:focus,.card-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-ring);outline:none}
 .auth-form label,.card-form label,.resume-form label,.select-grid label{font:500 13px var(--font-text);color:var(--ink-2);border-top:0;padding:10px 0}
-/* A field whose control is not an input (a segmented choice): laid out like a form label. */
-.card-form .field-group{display:flex;flex-direction:column;gap:8px;font:500 13px var(--font-text);color:var(--ink-2);padding:10px 0}
 input::placeholder,textarea::placeholder{color:var(--placeholder)}
 input[type=checkbox]{accent-color:var(--accent)}
 
@@ -2564,26 +2551,10 @@ code,pre,kbd,.latex-editor,.editor-code,textarea.code{font-family:var(--font-mon
 .yd-list li[data-done] .yd-time,.yd-list li[data-done] .yd-label{color:var(--faint)}
 .yd-list li[data-done] .yd-label{text-decoration:line-through}
 .yd-list .text-button{flex:none;font:500 13px var(--font-text)}
-.yd-edit,.yd-fields,.yd-set{display:flex;flex-direction:column;gap:14px}
-/* The fieldset only carries `disabled` while a save is in flight: no border, padding, margin or width of its own. */
-.yd-set{border:0;margin:0;padding:0;min-width:0}
-.yd-rows{list-style:none;margin:0;padding:0;display:grid;gap:12px}
-.yd-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:6px 12px;align-items:center}
-.yd-edit .yd-row input,.yd-edit .yd-row select{width:auto;min-width:0;border:1px solid var(--field-border);border-radius:var(--r-md);padding:6px 8px;background:var(--field);color:var(--ink);font:400 13px var(--font-text);outline:none}
-.yd-edit .yd-row .yd-name{width:100%}
-.yd-edit .yd-row input:focus,.yd-edit .yd-row select:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-ring)}
-.yd-edit .text-button{font:500 13px var(--font-text)}
-.yd-add{align-self:flex-start}
 .yd-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .yd-actions .primary-button{margin-top:0;width:auto}
-.yd-edit .form-error{margin:0}
 @media(max-width:560px){
-  .yd-row{grid-template-columns:auto minmax(0,1fr) auto}
-  .yd-row .yd-at{grid-column:1;grid-row:1}
-  .yd-row .yd-kind{grid-column:2;grid-row:1}
-  .yd-row .yd-remove{grid-column:3;grid-row:1}
-  .yd-edit .yd-row .yd-name{grid-column:1/-1;grid-row:2}
-  .yd-list .text-button,.yd-edit .text-button,.ov2-head .text-button{min-height:44px}
+  .yd-list .text-button,.ov2-head .text-button{min-height:44px}
 }
 
 /* ── Charts (components/overview/Charts.tsx) ──────────────────────────────── */
