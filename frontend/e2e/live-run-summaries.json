@@ -1,0 +1,157 @@
+{
+  "about": "What lib/live/summary.ts toRunSummary posts for each launch scenario run against the reference and the naive design of e2e/live-designs (summaries), and for the naive run with every number given as a fraction, as a messier engine might (bent). Written by e2e/live-summary.rules.spec.ts (LIVE_GOLDEN_UPDATE=1); every entry must be accepted by domain.practice_live.parse_run (tests/test_practice_live_summaries.py).",
+  "summaries": [
+    {
+      "slug": "lunch-rush-order-status",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 42233,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"once","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":39428},
+          {"id":"new-status","held":true,"worst_at":45710,"worst_value":0.8701643795777939,"from":null,"to":null,"of":null},
+          {"id":"taps-fast","held":true,"worst_at":42970,"worst_value":127.45593305607316,"from":null,"to":null,"of":null},
+          {"id":"status-fast","held":true,"worst_at":42970,"worst_value":134.9596323047765,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":42233,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "lunch-rush-order-status",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"orders-api","reason":"saturated","at":42848},
+        "checks": [
+          {"id":"once","held":false,"worst_at":42900,"worst_value":633926,"from":39600,"to":54000,"of":633926},
+          {"id":"new-status","held":false,"worst_at":42900,"worst_value":0,"from":42900,"to":54000,"of":null},
+          {"id":"taps-fast","held":false,"worst_at":42890,"worst_value":10531.390265147627,"from":42700,"to":54000,"of":null},
+          {"id":"status-fast","held":false,"worst_at":42890,"worst_value":10306.389810144554,"from":42710,"to":54000,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "partner-api-limits",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 25000,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"sale-ok","held":true,"worst_at":36000,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"book-ok","held":true,"worst_at":40800,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"track-ok","held":true,"worst_at":40800,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":25000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "partner-api-limits",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"partner-api","reason":"retry_storm","at":40800},
+        "checks": [
+          {"id":"sale-ok","held":true,"worst_at":36000,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"book-ok","held":false,"worst_at":40810,"worst_value":1,"from":40810,"to":42600,"of":null},
+          {"id":"track-ok","held":false,"worst_at":40810,"worst_value":1,"from":40810,"to":42600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "transit-card-top-up",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 23924,
+        "first_to_give_way": {"element_id":"payment-worker","reason":"saturated","at":30302},
+        "checks": [
+          {"id":"once","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":27971},
+          {"id":"kept","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":14756},
+          {"id":"credited","held":true,"worst_at":33300,"worst_value":402.0979947195026,"from":null,"to":null,"of":null},
+          {"id":"pay-fast","held":true,"worst_at":31220,"worst_value":55.226926328763106,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":23924,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "transit-card-top-up",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"payments-api","reason":"retry_storm","at":30307},
+        "checks": [
+          {"id":"once","held":false,"worst_at":31210,"worst_value":182847,"from":25200,"to":39600,"of":182847},
+          {"id":"kept","held":false,"worst_at":32700,"worst_value":0,"from":32700,"to":33300,"of":14756},
+          {"id":"credited","held":false,"worst_at":30300,"worst_value":0,"from":30300,"to":33300,"of":null},
+          {"id":"pay-fast","held":false,"worst_at":30300,"worst_value":0,"from":30300,"to":33300,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    }
+  ],
+  "bent": [
+    {
+      "slug": "lunch-rush-order-status",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"orders-api","reason":"saturated","at":42848},
+        "checks": [
+          {"id":"once","held":false,"worst_at":42900,"worst_value":633926.4,"from":39600,"to":54000,"of":633927},
+          {"id":"new-status","held":false,"worst_at":42900,"worst_value":0.4,"from":42900,"to":54000,"of":null},
+          {"id":"taps-fast","held":false,"worst_at":42890,"worst_value":10531.790265147627,"from":42700,"to":54000,"of":null},
+          {"id":"status-fast","held":false,"worst_at":42890,"worst_value":10306.789810144553,"from":42710,"to":54000,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "partner-api-limits",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"partner-api","reason":"retry_storm","at":40800},
+        "checks": [
+          {"id":"sale-ok","held":true,"worst_at":36000,"worst_value":0.4,"from":null,"to":null,"of":null},
+          {"id":"book-ok","held":false,"worst_at":40810,"worst_value":1.4,"from":40810,"to":42600,"of":null},
+          {"id":"track-ok","held":false,"worst_at":40810,"worst_value":1.4,"from":40810,"to":42600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "transit-card-top-up",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"payments-api","reason":"retry_storm","at":30307},
+        "checks": [
+          {"id":"once","held":false,"worst_at":31210,"worst_value":182847.4,"from":25200,"to":39600,"of":182848},
+          {"id":"kept","held":false,"worst_at":32700,"worst_value":0.4,"from":32700,"to":33300,"of":1},
+          {"id":"credited","held":false,"worst_at":30300,"worst_value":0.4,"from":30300,"to":33300,"of":null},
+          {"id":"pay-fast","held":false,"worst_at":30300,"worst_value":0.4,"from":30300,"to":33300,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    }
+  ]
+}

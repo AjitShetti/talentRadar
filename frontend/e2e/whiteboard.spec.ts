@@ -20,7 +20,7 @@ const SLUG = 'live-delivery-eta'
 const DESIGN_PAGE = {
   problem: {
     slug: SLUG, title: 'Live delivery ETA', minutes: 30, topics: ['streams'], summary: 'Show customers a live arrival time.',
-    context: ['Riders send their location every few seconds.'], must_handle: ['50,000 riders at dinner time'], show_in_answer: ['The main components'],
+    context: ['Riders send their location every few seconds.'], must_handle: ['50,000 riders at dinner time'], show_in_answer: ['The main components'], live: null,
   },
   day: '2026-11-01', answer: null, editable: true, done: false, last_answer_day: null, feedback: null, feedback_problem: null,
 }

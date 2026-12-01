@@ -33,7 +33,7 @@ const DSA_DAY: PracticeToday = {
 }
 const DESIGN_DAY: PracticeToday = {
   ...TODAY_BASE, kind: 'design', question: null,
-  design: { slug: SLUG, title: 'Live delivery ETA', minutes: 30, topics: ['streams', 'caching'], has_answer: false },
+  design: { slug: SLUG, title: 'Live delivery ETA', minutes: 30, topics: ['streams', 'caching'], has_answer: false, live: false },
 }
 
 function days(done: Partial<PracticeDayCell>[] = []): PracticeDayCell[] {
@@ -74,7 +74,7 @@ const OVERALL: OverallBoard = { window_challenges: 12, rows: [{ rank: 1, name: '
 
 const PROBLEM: DesignPage['problem'] = {
   slug: SLUG, title: 'Live delivery ETA', minutes: 30, topics: ['streams'], summary: 'Show customers a live arrival time.',
-  context: ['Riders send their location every few seconds.'], must_handle: ['50,000 riders at dinner time'], show_in_answer: ['The main components'],
+  context: ['Riders send their location every few seconds.'], must_handle: ['50,000 riders at dinner time'], show_in_answer: ['The main components'], live: null,
 }
 const DRAWING = [{
   id: 'box', type: 'rectangle', x: 10, y: 10, width: 200, height: 100, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid',
@@ -158,7 +158,7 @@ const OLDER_DAY = '2026-08-01'
 /** The page's own read of an older answer, read-only, with its own words. */
 const serveOlderAnswer = (page: Page) => page.route(/\/api\/v1\/practice\/design\/[^/]+\?day=/, route => route.request().method() === 'OPTIONS'
   ? route.fulfill({ status: 204, headers: CORS })
-  : json(route, 200, { ...OPEN_PAGE, day: OLDER_DAY, editable: false, answer: { elements: [], reasoning: 'From August.', saved_at: NOW.toISOString() } }))
+  : json(route, 200, { ...OPEN_PAGE, day: OLDER_DAY, editable: false, answer: { elements: [], reasoning: 'From August.', saved_at: NOW.toISOString(), live_run: null } }))
 
 /** Draws one rectangle on the whiteboard, the way a person does: the tool, then a drag. */
 async function drawBox(page: Page) {
@@ -360,7 +360,7 @@ test.describe('Practice', () => {
 
 test.describe('Drawing a design problem', () => {
   test('the board loading does not save over a drawing', async ({ page, account: _account, errors: _errors }) => {
-    const calls = await servePractice(page, { design: { ...OPEN_PAGE, answer: { elements: DRAWING, reasoning: 'Kept.', saved_at: NOW.toISOString() } } })
+    const calls = await servePractice(page, { design: { ...OPEN_PAGE, answer: { elements: DRAWING, reasoning: 'Kept.', saved_at: NOW.toISOString(), live_run: null } } })
     await openProblem(page)
     await expect(board(page)).toBeVisible({ timeout: 30_000 })
     await page.waitForTimeout(6_500)
@@ -455,7 +455,7 @@ test.describe('Drawing a design problem', () => {
   })
 
   test('an older answer is read-only and a cleared one says so', async ({ page, account: _account, errors: _errors }) => {
-    await servePractice(page, { design: { ...OPEN_PAGE, editable: false, answer: { elements: null, reasoning: 'From long ago.', saved_at: NOW.toISOString() } } })
+    await servePractice(page, { design: { ...OPEN_PAGE, editable: false, answer: { elements: null, reasoning: 'From long ago.', saved_at: NOW.toISOString(), live_run: null } } })
     await openProblem(page)
     await expect(page.getByText('This drawing was cleared after 180 days.')).toBeVisible()
     await expect(page.getByText('This answer is read-only.')).toBeVisible()
@@ -534,7 +534,7 @@ test.describe('Drawing a design problem', () => {
       design: { ...OPEN_PAGE, last_answer_day: OLDER_DAY },
       onFeedback: async route => {
         await held
-        await json(route, 200, { ...OPEN_PAGE, answer: { elements: [], reasoning: 'Today, late.', saved_at: NOW.toISOString() }, feedback: FEEDBACK })
+        await json(route, 200, { ...OPEN_PAGE, answer: { elements: [], reasoning: 'Today, late.', saved_at: NOW.toISOString(), live_run: null }, feedback: FEEDBACK })
       },
     })
     await serveOlderAnswer(page)
