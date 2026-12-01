@@ -53,6 +53,14 @@ export interface Events {
   /** How many events there are, and whether any of them flushes a cache. */
   count: number
   hasFlush: boolean
+  /**
+   * Per event, in the order of the scenario's list: the second it starts and the second it ends
+   * (the first without it), as the engine ran it. A kill lasts its restart time and a flush its
+   * warm-up, whatever `for_s` says, and a database with a standby is back after its failover, which
+   * is known once the event has started. `checks.ts` judges a check `during` an event over this span.
+   */
+  starts: Float64Array
+  ends: Float64Array
   /** Per flow, this second: what its arrivals are multiplied by, and whether an abuse event is on it. */
   spike: Float64Array
   abuseOn: Uint8Array
@@ -116,6 +124,8 @@ export function createEvents(
   return {
     count,
     hasFlush: kind.indexOf('cache_flush') >= 0,
+    starts: start,
+    ends: end,
     spike, abuseOn, gated, dead, undetected, down, slow, warm,
     flowsAt(t: number): void {
       spike.fill(1)

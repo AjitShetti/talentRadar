@@ -159,19 +159,40 @@ export type DesignGraph = {
  */
 export type RouteStep = { part: string; share: number; calls: RouteStep[]; async?: boolean }
 
-/** One moment of the day, as the page charts it. */
+/**
+ * One moment of the day, as the page charts it. The numbers of a flow are that second's own, except
+ * the four counts at the end, which are sums over the ten seconds from `t`: what the checks need
+ * to judge a stretch of the day (an event's span) that the totals of the whole window cannot say.
+ */
 export type Sample = {
   /** Seconds of the IST day. */
   t: number
   flows: Record<
     string,
-    { rps: number; p99_ms: number; fail_share: number; delay_s: number; stale_share: number }
+    {
+      rps: number
+      p99_ms: number
+      fail_share: number
+      delay_s: number
+      stale_share: number
+      /** The flow's own requests, writes lost, repeats that reached the point of effect, and duplicate effects. */
+      requests: number
+      lost: number
+      repeats: number
+      duplicates: number
+    }
   >
   /** `instances` are the ones that can answer in that second: none when the part is down, one fewer while one is dead. */
   parts: Record<string, { util: number; backlog: number; instances: number }>
 }
 
-/** What one check came to; Task 5's. `of` is what `worst_value` is out of (repeats, writes) or null. */
+/**
+ * What one check came to (`checks.ts`). Times are seconds of the IST day. `worst_value` is in the unit
+ * of the check: milliseconds for latency, a share 0 to 1 for errors and fresh, a count of writes lost
+ * for stored and of duplicate effects for duplicates, seconds for delay, rupees for budget. `from` and
+ * `to` are the first and last sample at which the check was breaking, null when it held. `of` is what
+ * `worst_value` is out of (writes, repeats), never below it, or null.
+ */
 export type CheckVerdict = {
   id: string
   held: boolean
@@ -203,10 +224,20 @@ export type RunResult = {
    * Per flow, over the window: `requests` the flow's own, `failed` those that ended in failure for the
    * person after the users' retries, `rejected` the part of those refused at once (the rest timed out),
    * `lost` writes acknowledged and then dropped (never in `failed`), `duplicates` second effects of a
-   * money flow, `stale` reads a lagging replica answered past the flow's freshness window.
+   * money flow, `repeats` the repeats and retries of a money flow that reached the point of effect and
+   * could have been applied twice (dedupe or not), `stale` reads a lagging replica answered past the
+   * flow's freshness window.
    */
   totals: Record<
     string,
-    { requests: number; failed: number; lost: number; rejected: number; duplicates: number; stale: number }
+    {
+      requests: number
+      failed: number
+      lost: number
+      rejected: number
+      duplicates: number
+      repeats: number
+      stale: number
+    }
   >
 }

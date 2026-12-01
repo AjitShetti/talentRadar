@@ -323,7 +323,8 @@ test.describe('runDay: the step model', () => {
     expect(result.samples[359].t).toBe(toSeconds('12:00') - 10)
     expect(Object.keys(result.samples[0].flows)).toEqual(['f'])
     expect(Object.keys(result.samples[0].parts)).toEqual(['b-svc', 'c-db'])
-    expect(result.checks).toEqual([])
+    // One verdict for each check of the scenario (the kit gives it one); `live-checks` judges them.
+    expect(result.checks.map(c => c.id)).toEqual(['watch'])
     expect(result.first_to_give_way).toBeNull()
   })
 

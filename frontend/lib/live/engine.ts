@@ -1,4 +1,6 @@
 import { createAutoscaler } from './autoscale'
+import { createWatch, firstToGiveWay, judge } from './checks'
+import type { Span } from './checks'
 import { toSeconds } from './clock'
 import { CDN_HIT, cacheHitRate, congestion, lineAt, rateLine } from './curves'
 import { createEvents, createPicker } from './events'
@@ -105,20 +107,26 @@ export { TAIL_FACTOR } from './retries'
  * ended in failure for the person, after the users' retries), of which `rejected` are the ones
  * refused at once (a rate limiter, shedding, a part that was down, a dead instance, a queue that
  * was down) and the rest the ones that failed on a timeout, however far in; `lost` (acknowledged,
- * then dropped), `duplicates` and `stale`. `fail_share` and `stale_share` of a sample are those of
- * the second. The cost is `monthlyCost` of each part, with the average number of instances over
- * the window for a part with instances (autoscaled ones included, a dead one still paid for).
+ * then dropped), `duplicates`, `repeats` (the redundant copies of a money flow that reached the
+ * point of effect, whether or not something deduped them: what a duplicate is out of) and
+ * `stale`. `fail_share` and `stale_share` of a sample are those of the second; its `requests`,
+ * `lost`, `repeats` and `duplicates` are sums over the ten seconds from it, so that the checks can
+ * judge an event's span. The cost is `monthlyCost` of each part, with the average number of
+ * instances over the window for a part with instances (autoscaled ones included, a dead one still
+ * paid for).
  *
- * ## Where Task 5 hooks in
+ * ## The checks and the first to give way
  *
  * One second goes in this order: the flows' rates; autoscaling's new instances and `events.partsAt`
  * (dead, down, slow, warm-up); what reaches each node (`inReq`, the retries of the second before
- * in it); the hit rates; `servePart` for each part in `plan.order` (kills, shedding, a queue's
- * limit, a worker that cannot pull, `passOn` with duplicates, stale reads and a worker's jobs that
- * go back); the parts' latency; `outcomes.run` (who works, `userFail`, next second's `mul`);
- * `holdOf`; `paths.run`; `record` and autoscaling's decision. Per-second data not in `samples`
- * (peaks, the totals) is written in `record`; checks read `RunResult.samples` and the totals, and
- * name the first part to give way from `peaks` and the samples' `instances`, `backlog` and `util`.
+ * in it); the hit rates; `servePart` for each part in `plan.order` (what was asked of it and the
+ * retries among that, kills, shedding, a queue's limit, a worker that cannot pull, `passOn` with
+ * duplicates, stale reads and a worker's jobs that go back); the parts' latency; `outcomes.run`
+ * (who works, `userFail`, next second's `mul`); `holdOf`; `paths.run`; `record` (peaks, totals, the
+ * sample and its ten-second counts); the watch for the first part to give way (`giveway.ts`); and
+ * autoscaling's decision. At the end `judge` (`checks.ts`) reads the samples and totals for the
+ * verdicts, over the spans the events ran (`events.starts` and `ends`), and `firstToGiveWay` names
+ * the part. Neither adds a clock or a random number: they read what the loop wrote.
  */
 
 export const ENGINE_VERSION = '1'
@@ -204,6 +212,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   const viaBalancer = new Uint8Array(N)
   const dedupedBefore = new Uint8Array(N)
   const isEffect = new Uint8Array(N)
+  const isReach = new Uint8Array(N)
   for (let n = 0; n < N; n += 1) {
     const parent = nodeParent[n]
     if (parent >= 0) {
@@ -211,7 +220,9 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       dedupedBefore[n] = dedupedBefore[parent] === 1 || dedupes[nodePart[parent]] === 1 ? 1 : 0
     }
     const kind = parts[nodePart[n]].kind
-    isEffect[n] = isMoney[nodeFlow[n]] && (kind === 'database' || kind === 'outside') && dedupedBefore[n] === 0 ? 1 : 0
+    // Where a money write ends: a copy served there is a duplicate effect unless something before it dedupes.
+    isReach[n] = isMoney[nodeFlow[n]] && (kind === 'database' || kind === 'outside') ? 1 : 0
+    isEffect[n] = isReach[n] === 1 && dedupedBefore[n] === 0 ? 1 : 0
   }
 
   // ---- state, by part, by node and by flow
@@ -236,6 +247,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   const served = new Float64Array(F)
   const lostNow = new Float64Array(F)
   const dupNow = new Float64Array(F)
+  const copyNow = new Float64Array(F)
   const staleNow = new Float64Array(F)
 
   const events = createEvents(
@@ -255,6 +267,18 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   const { kidsNo, kidsOk, mul, rDup, userFail, errShare } = outcomes
 
   // ---- what is written at the end
+  // For the first to give way: what each part was asked this second, and the retries among that.
+  const asked = new Float64Array(P)
+  const retried = new Float64Array(P)
+  const holds = new Float64Array(P)
+  const full = new Uint8Array(P)
+  const anyQueue = isQueue.some(q => q === 1)
+  // The counts a sample carries: a flow's sums over the ten seconds from it, flushed at the end of the block.
+  const blockRequests = new Float64Array(F)
+  const blockLost = new Float64Array(F)
+  const blockRepeats = new Float64Array(F)
+  const blockDuplicates = new Float64Array(F)
+  const blockOpen = new Array<Sample['flows'][string]>(F)
   const peakUtil = new Float64Array(P).fill(-1)
   const peakAt = new Float64Array(P)
   const peakBack = new Float64Array(P)
@@ -264,6 +288,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   const rejectedSum = new Float64Array(F)
   const lostSum = new Float64Array(F)
   const dupSum = new Float64Array(F)
+  const repeatSum = new Float64Array(F)
   const staleSum = new Float64Array(F)
   const samples: Sample[] = []
 
@@ -335,6 +360,9 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
     return sum
   }
 
+  const watch = createWatch(parts, { backlog: holds, healthy: healthyOf, asked, retried, full, canFail: events.count > 0 })
+  let watching = true
+
   /** What a part served, shared among its nodes, goes on to the nodes behind them. */
   const passOn = (p: number): void => {
     const worker = isWorker[p] === 1
@@ -357,6 +385,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
           out = allowed
         }
       }
+      if (isReach[n] === 1) copyNow[f] += out * copy
       if (isEffect[n] === 1) dupNow[f] += out * copy
       if (replica && staleAfter[f] < lag[p]) staleNow[f] += out
       if (worker) back[p * F + f] += out * (1 - kidsOk[n])
@@ -388,6 +417,18 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       return
     }
     const worker = isWorker[p] === 1
+    if (watching) {
+      // What was asked of the part, before it refuses or drops any of it, and the retries among that.
+      let sum = 0
+      let again = 0
+      for (let i = nodeFirst; i < nodeLast; i += 1) {
+        const n = partNodes.list[i]
+        sum += inReq[n]
+        if (mul[n] !== 1) again += inReq[n] - inReq[n] / mul[n]
+      }
+      asked[p] = sum
+      retried[p] = again
+    }
     const dead = Math.min(events.dead[p], instances[p])
     // A part nothing can answer from turns away everything it is asked. (A worker's jobs wait in the queue.)
     if (!worker && (events.down[p] === 1 || instances[p] - dead <= 0)) {
@@ -422,6 +463,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       for (let i = first; i < last; i += 1) arriving += inFlow[partFlows.list[i]]
       const room = maxBacklog[p] - backlogOf(p)
       if (arriving > room && arriving > 0) {
+        full[p] = 1
         const drop = room > 0 ? (arriving - room) / arriving : 1
         for (let i = first; i < last; i += 1) {
           const f = partFlows.list[i]
@@ -472,6 +514,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
     }
     const share = frozen ? 0 : demand > 1 ? 1 / demand : 1
     let waiting = 0
+    let holding = 0
     for (let i = first; i < last; i += 1) {
       const f = partFlows.list[i]
       const at = p * F + f
@@ -480,13 +523,20 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       served[f] = done
       back[at] = keep ? back[at] + done : have - done
       waiting += back[at] * cost[at]
+      holding += back[at]
     }
     if (!keep) passOn(p)
     if (worker) {
       // The jobs that did not work are back in the queue by now.
       waiting = 0
-      for (let i = first; i < last; i += 1) waiting += back[p * F + partFlows.list[i]] * cost[p * F + partFlows.list[i]]
+      holding = 0
+      for (let i = first; i < last; i += 1) {
+        const at = p * F + partFlows.list[i]
+        waiting += back[at] * cost[at]
+        holding += back[at]
+      }
     }
+    holds[p] = holding
     wait[p] = isQueue[p] === 1 ? 0 : waiting / speed
   }
 
@@ -506,25 +556,51 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       if (noRoute[f] === 0) rejectedSum[f] += failing * errShare[f]
       lostSum[f] += lostNow[f]
       dupSum[f] += dupNow[f]
+      repeatSum[f] += copyNow[f]
       staleSum[f] += staleNow[f]
+      blockRequests[f] += rate[f]
+      blockLost[f] += lostNow[f]
+      blockRepeats[f] += copyNow[f]
+      blockDuplicates[f] += dupNow[f]
     }
-    if (k % SAMPLE_EVERY_S !== 0) return
-    const sampleFlows: Sample['flows'] = {}
-    flows.forEach((flow, f) => {
-      const lost = noRoute[f] === 1
-      sampleFlows[flow.id] = {
-        rps: rate[f],
-        p99_ms: lost ? 0 : paths.p99[f],
-        fail_share: lost ? 1 : rate[f] > 0 ? userFail[f] : 0,
-        delay_s: lost ? 0 : paths.delay[f],
-        stale_share: rate[f] > 0 ? Math.min(1, staleNow[f] / rate[f]) : 0,
+    if (k % SAMPLE_EVERY_S === 0) {
+      const sampleFlows: Sample['flows'] = {}
+      flows.forEach((flow, f) => {
+        const lost = noRoute[f] === 1
+        const entry = {
+          rps: rate[f],
+          p99_ms: lost ? 0 : paths.p99[f],
+          fail_share: lost ? 1 : rate[f] > 0 ? userFail[f] : 0,
+          delay_s: lost ? 0 : paths.delay[f],
+          stale_share: rate[f] > 0 ? Math.min(1, staleNow[f] / rate[f]) : 0,
+          requests: 0,
+          lost: 0,
+          repeats: 0,
+          duplicates: 0,
+        }
+        sampleFlows[flow.id] = entry
+        blockOpen[f] = entry
+      })
+      const sampleParts: Sample['parts'] = {}
+      parts.forEach((part, p) => {
+        sampleParts[part.id] = { util: util[p], backlog: backlogOf(p), instances: healthyOf(p) }
+      })
+      samples.push({ t, flows: sampleFlows, parts: sampleParts })
+    }
+    // The ten seconds from a sample are added up into it when they are over, or when the window is.
+    if (k % SAMPLE_EVERY_S === SAMPLE_EVERY_S - 1 || k === steps - 1) {
+      for (let f = 0; f < F; f += 1) {
+        const entry = blockOpen[f]
+        entry.requests = blockRequests[f]
+        entry.lost = blockLost[f]
+        entry.repeats = blockRepeats[f]
+        entry.duplicates = blockDuplicates[f]
+        blockRequests[f] = 0
+        blockLost[f] = 0
+        blockRepeats[f] = 0
+        blockDuplicates[f] = 0
       }
-    })
-    const sampleParts: Sample['parts'] = {}
-    parts.forEach((part, p) => {
-      sampleParts[part.id] = { util: util[p], backlog: backlogOf(p), instances: healthyOf(p) }
-    })
-    samples.push({ t, flows: sampleFlows, parts: sampleParts })
+    }
   }
 
   // ---- events that need the design: a non-durable queue that goes down loses what it held, and
@@ -561,8 +637,10 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       rate[f] = lineAt(lines[f], t) * (1 + noise[f] * (2 * r - 1)) * events.spike[f] * sent
       lostNow[f] = 0
       dupNow[f] = 0
+      copyNow[f] = 0
       staleNow[f] = 0
     }
+    if (watching && anyQueue) full.fill(0)
     if (autoscaler.count > 0) autoscaler.begin(t)
     if (events.count > 0) events.partsAt(t, pick, started)
     ownFail.fill(0)
@@ -605,6 +683,10 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
     for (let p = 0; p < P; p += 1) holdOf(p, false)
     paths.run()
     record(t, k)
+    if (watching) {
+      watch.second(t)
+      watching = watch.active
+    }
     if (autoscaler.count > 0) autoscaler.end(t)
   }
 
@@ -623,16 +705,22 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       lost: Math.round(lostSum[f]),
       rejected: Math.round(rejectedSum[f]),
       duplicates: Math.round(dupSum[f]),
+      repeats: Math.round(repeatSum[f]),
       stale: Math.round(staleSum[f]),
     }
+  })
+  // What each event lasted as it ran, for the checks that are judged during one.
+  const spans: Record<string, Span> = Object.create(null) as Record<string, Span>
+  scenario.events.forEach((event, e) => {
+    spans[event.id] = [events.starts[e], events.ends[e]]
   })
   return {
     engine_version: ENGINE_VERSION,
     scenario_version: scenario.version,
     seed: scenario.seed,
     samples,
-    checks: [],
-    first_to_give_way: null,
+    checks: judge(scenario, samples, totals, cost_inr, spans),
+    first_to_give_way: firstToGiveWay(watch),
     cost_inr,
     budget_inr: budget === undefined || budget.inr === undefined ? null : budget.inr,
     peaks: parts.map((part, p) => ({
