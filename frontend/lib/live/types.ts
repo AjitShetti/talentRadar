@@ -167,6 +167,7 @@ export type Sample = {
     string,
     { rps: number; p99_ms: number; fail_share: number; delay_s: number; stale_share: number }
   >
+  /** `instances` are the ones that can answer in that second: none when the part is down, one fewer while one is dead. */
   parts: Record<string, { util: number; backlog: number; instances: number }>
 }
 
@@ -198,6 +199,12 @@ export type RunResult = {
   /** Every part but Users, with its highest utilisation, when, and its backlog then. */
   peaks: { part: string; util: number; at: number; backlog: number }[]
   warnings: string[]
+  /**
+   * Per flow, over the window: `requests` the flow's own, `failed` those that ended in failure for the
+   * person after the users' retries, `rejected` the part of those refused at once (the rest timed out),
+   * `lost` writes acknowledged and then dropped (never in `failed`), `duplicates` second effects of a
+   * money flow, `stale` reads a lagging replica answered past the flow's freshness window.
+   */
   totals: Record<
     string,
     { requests: number; failed: number; lost: number; rejected: number; duplicates: number; stale: number }

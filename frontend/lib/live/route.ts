@@ -19,6 +19,7 @@ import type { DesignGraph, DesignPart, Flow, LiveScenario, Outside, PartKind, Ro
  * How a part's calls are read, for a part that calls several that take the request:
  *  - **Several of the same kind** are alternatives and split the request evenly (two services behind
  *    a load balancer). Each outside service is a kind of its own, so two of them are both called.
+ *    Read replica parts split by `count`: a part of three replicas takes three shares of a part of one.
  *  - **Different kinds** each take it, one after another (a service writing to a database and to a
  *    queue). Latency adds up.
  *  - **A cache or a CDN among them** is asked first. Whatever else was called alongside it, and
@@ -33,6 +34,9 @@ import type { DesignGraph, DesignPart, Flow, LiveScenario, Outside, PartKind, Ro
  *  - **A request ends** at a database, a replica, an outside service, a cache or CDN hit, a queue,
  *    or a part that calls nothing that takes it. Nothing behind a database or an outside service is
  *    walked.
+ *
+ * A flow that Users calls nothing for, because no part Users calls takes it, gets the warning
+ * `<Flow label>: no part takes it.` and its route is the Users step with no calls.
  *
  * Arrows that go round in a circle: a part that is already on the way down is not visited again.
  * The route stops there, and the warning `Arrows go round in a circle at <label>.` is given once for
@@ -61,6 +65,11 @@ function before(a: string, b: string): number {
  */
 export function groupKey(part: DesignPart): string {
   return part.kind === 'outside' ? `outside:${part.outside ?? part.id}` : part.kind
+}
+
+/** What a part counts for when alternatives split a request: a read replica part is `count` replicas. */
+function splitWeight(part: DesignPart): number {
+  return part.kind === 'replica' ? part.knobs.count : 1
 }
 
 /** Part order inside one call list: by kind in call order, then by element id. */
@@ -261,8 +270,13 @@ function stepsFor(takers: DesignPart[], share: number, ancestors: string[], asyn
   const out: RouteStep[] = []
   for (const key of keys) {
     const members = groups.get(key) as DesignPart[]
-    const each = share / members.length
-    for (const part of members) out.push(step(part, each, below(part, each, ancestors, async, w), async))
+    // Replicas are split by how many each part stands for; everything else, by part.
+    let weights = 0
+    for (const part of members) weights += splitWeight(part)
+    for (const part of members) {
+      const each = part.kind === 'replica' ? (share * splitWeight(part)) / weights : share / members.length
+      out.push(step(part, each, below(part, each, ancestors, async, w), async))
+    }
   }
   return out
 }
@@ -300,11 +314,9 @@ export function routes(
     }
     const w: Walk = { flow, index, outsides, replicasOf, warned, warnings }
     const trail = [users.id]
-    out[flow.id] = {
-      part: users.id,
-      share: 1,
-      calls: stepsFor(prepare(takersOf(users, w), trail, w), 1, trail, false, w),
-    }
+    const calls = stepsFor(prepare(takersOf(users, w), trail, w), 1, trail, false, w)
+    if (calls.length === 0) warnings.push(`${flow.label}: no part takes it.`)
+    out[flow.id] = { part: users.id, share: 1, calls }
   }
   return { routes: out, warnings }
 }

@@ -1,26 +1,38 @@
+import { createAutoscaler } from './autoscale'
 import { toSeconds } from './clock'
+import { CDN_HIT, cacheHitRate, congestion, lineAt, rateLine } from './curves'
+import { createEvents, createPicker } from './events'
 import { modelOf } from './model'
+import { createOutcomes } from './outcomes'
+import { createPaths } from './paths'
 import { monthlyCost } from './parts'
 import { buildPlan } from './plan'
+import { DEFAULT_WARMUP_S, SHED_WAIT_S, replicaLag } from './retries'
 import { mulberry32 } from './rng'
-import type { DesignGraph, Flow, LiveScenario, RunResult, Sample } from './types'
+import { validateScenario } from './scenario'
+import type { DesignGraph, LiveEvent, LiveScenario, RunResult, Sample } from './types'
+
+export { CDN_HIT, cacheHitRate, congestion, flowRateAt } from './curves'
+export { TAIL_FACTOR } from './retries'
 
 /**
  * Live day's engine (spec 6.3, 8): `runDay(scenario, design)` runs a design through a simulated day
  * in one-second steps and returns what happened, every ten seconds. Pure TypeScript with no DOM,
  * no React and no network. It is deterministic: the same `ENGINE_VERSION`, scenario version and
  * design give the same result bit for bit, on any machine. Nothing here draws on the platform's
- * random numbers or clock (a flow's noise comes from `mulberry32(seed)`), nothing iterates an
- * object whose order is not fixed, and arithmetic is only `+ - * /`, `min`, `max` and `floor`, which
- * every machine does the same way. Parts and flows are walked in the order of their ids.
- * A scenario is expected to have been through `validateScenario`; the engine does not check it again.
+ * random numbers or clock (a flow's noise comes from `mulberry32(seed)`, one draw a flow a second
+ * whatever else happens), nothing iterates an object whose order is not fixed, and arithmetic is
+ * only `+ - * /`, `min`, `max`, `floor` and, for the totals at the end, `round`, which every
+ * machine does the same way. Parts and flows are walked in the order of their ids. The scenario is
+ * checked first by `validateScenario`: an invalid one is refused with its message, as an `Error`.
  *
  * ## The model, one step at a time
  *
  * Each flow is a rate of requests a second: its points, joined by straight lines, flat before the
  * first and after the last, times `1 + noise * (2r - 1)` where `r` is the next number of the
- * seeded stream (one draw a flow a step, in flow-id order, noise or none). The flow's requests are
- * handed to the parts Users calls, by the route (`route.ts`), and from part to part:
+ * seeded stream, times the spikes on it (`events.ts`); a flow marked as abuse sends only while an
+ * abuse event names it. The flow's requests are handed to the parts Users calls, by the route
+ * (`route.ts`), and from part to part:
  *
  *  - **Load.** A part's arrivals are requests a second times the work a request costs at its kind
  *    (`flow.work[kind] ?? 1`). Capacity is what one instance takes (spec 6.1) times its healthy
@@ -30,83 +42,89 @@ import type { DesignGraph, Flow, LiveScenario, RunResult, Sample } from './types
  *  - **In flight.** A service instance holds at most 64 requests at once and a worker instance 8
  *    jobs, each for as long as the request spends there: the part's own base latency and the time
  *    of everything it waits on behind it (each of those with its load's slowing, not its
- *    backlog). One instance then does at most `inFlight / hold` requests a second, and a part's
- *    capacity is the lower of that and the catalogue's: `250 * instances` for a service, `50 *
- *    instances` for a worker. A 2-second outside service leaves a worker instance 8 / 2.02 = 3.96
- *    jobs a second. The hold of a part is smoothed over a few seconds (`HOLD_SMOOTHING`) and read a
- *    step late, so that a part and the ones it waits on cannot trade blows with each other.
+ *    backlog, and no longer than the timeout it waits with, retries and back-off included). One
+ *    instance then does at most `inFlight / hold` requests a second, and a part's capacity is the
+ *    lower of that and the catalogue's: `250 * instances` for a service, `50 * instances` for a
+ *    worker. A 2-second outside service leaves a worker instance 8 / 2.02 = 3.96 jobs a second.
+ *    The hold of a part is smoothed over a few seconds (`HOLD_SMOOTHING`) and read a step late, so
+ *    that a part and the ones it waits on cannot trade blows with each other.
  *  - **Backlog.** What arrives and what was left over wait to be served. The part serves up to its
  *    capacity (the same share of each flow's demand) and keeps the rest, so
- *    `backlog = backlog + arrivals - served`. Nothing is dropped: an overloaded part just builds
- *    backlog (timeouts, shedding and the limit of a queue are Task 4's). A part passes on only what
- *    it served, to each of the parts behind it, so a saturated service shields its database and
- *    workers shield theirs. The backlog behind a queue is the jobs its workers have not yet taken
- *    up, and it is kept at the worker (and shown at the queue as well, spec 6.3). A queue that
- *    calls no worker keeps what it takes in.
+ *    `backlog = backlog + arrivals - served`. A part passes on only what it served, to each of
+ *    the parts behind it, so a saturated service shields its database and workers shield theirs.
+ *    The backlog behind a queue is the jobs its workers have not yet taken up, and it is kept at
+ *    the worker (and shown at the queue as well, spec 6.3). A queue that calls no worker keeps what
+ *    it takes in.
  *  - **Cache, CDN, rate limiter.** A cache answers a share of the reads of a flow that is the
- *    flow's `hit_by_gb` at the cache's size: between two listed sizes in a line, from zero in a
- *    line up to the first, flat after the last, and none for a flow that lists none. A CDN answers
- *    95% of the cacheable reads it is given (`CDN_HIT`). The misses go on, to whatever sits behind
- *    the cache or the CDN. A rate limiter passes at most `limit * callers` requests a second of a
- *    flow (many callers, no limit, when the flow lists none) and drops the rest: those fail.
+ *    flow's `hit_by_gb` at the cache's size, and a CDN 95% of the cacheable reads it is given
+ *    (`curves.ts`); after a flush that is times the way back up. The misses go on, to whatever sits
+ *    behind. A rate limiter passes at most `limit * callers` requests a second of a flow (many
+ *    callers, no limit, when the flow lists none) and refuses the rest.
+ *
+ * ## What goes wrong, and how a design copes
+ *
+ * Every part has a chance of refusing an attempt (`ownFail`): the dead instances a balancer still
+ * sends to (all of them when the part is called directly, for the 120 s; from a load balancer
+ * only the first 10 s), everything when it is down (`db_down`, `queue_down`, `outside_down`, a
+ * killed single instance), what a rate limiter drops, and what shedding turns away. A refused
+ * request is not served, so it is never passed on. The rest, in the module that does it:
+ *
+ *  - **Events** (`events.ts`): spikes, abuse, kills, outages, slowness, a flush.
+ *  - **Timeouts and retries, and who fails** (`outcomes.ts`): a call that runs past its timeout
+ *    fails and is made again, with back-off; what the first attempt queued stays queued at the
+ *    callee, so retries are load on it (`mul`) and a storm needs nothing more. A person sees a
+ *    request fail after the users' own retries (`userFail`). A worker's jobs that do not work go
+ *    back in the queue.
+ *  - **Shedding** (a service with `shed`): a part that would keep more than half a second of work
+ *    queued refuses at once what would not fit, the new arrivals first, in proportion for every flow.
+ *  - **Duplicates** (a flow with `effect: "money"`, a write): a redundant copy of a request, a
+ *    repeat (`repeat_share`) or a retry after a timeout, that reaches the database or outside
+ *    service where the write ends and is served there is a duplicate effect, unless a part before
+ *    it has dedupe on.
+ *  - **Lost writes**: a queue over its max backlog drops what arrives, and a queue that is not
+ *    durable drops its backlog when `queue_down` takes it. Both were acknowledged, so both are
+ *    `lost`, not `failed`. A queue that is down refuses what arrives, which is `failed`.
+ *  - **Autoscaling** (`autoscale.ts`) adds and removes instances of a service or a worker.
+ *  - **Replica lag** (`replicaLag`): from the database's write utilisation and backlog of the
+ *    second before. A read of a flow with `fresh_within_s`, served by a replica whose lag is over
+ *    it, is stale.
  *
  * ## Latency
  *
- * A part's latency is `base * congestion(utilisation) + backlog time`, where the backlog time is
- * what the backlog costs to clear, `backlog_work / capacity` seconds (none for a queue's
- * acknowledgement). The congestion curve is the builder's, within the spec's rules (steep above
- * 80%, a function of its input, a saturated part's wait growing with its backlog):
+ * A part's latency is `base * slow * congestion(utilisation) + backlog time`, where the backlog
+ * time is what the backlog costs to clear, `backlog_work / capacity` seconds (none for a queue's
+ * acknowledgement) and `slow` is what an event made of it. The congestion curve and the p99 are
+ * in `curves.ts` and `paths.ts`: the p99 of a flow is the 99th percentile of the times of the ways
+ * through its tree, times `TAIL_FACTOR` (2.5). The CDN's 20 ms is an edge hop that every request
+ * through it pays, a miss as well as a hit. Neither p99 nor delay counts retries: they are what a
+ * request that worked took the once.
  *
- *     congestion(u) = 1 + x^6 / (1 - x)    with x = min(u, 0.97)
+ * ## The totals
  *
- * It is 1 for an idle part, 1.03 at 50%, 1.4 at 70%, 2.3 at 80%, 6.3 at 90%, 16 at 95%, and stops
- * at 29 from 97% on, so that the saturated part's latency grows by its backlog and nothing else.
+ * Per flow: `requests` (the flow's own, without retries or repeats), `failed` (requests that
+ * ended in failure for the person, after the users' retries), of which `rejected` are the ones
+ * refused at once (a rate limiter, shedding, a part that was down, a dead instance, a queue that
+ * was down) and the rest the ones that failed on a timeout, however far in; `lost` (acknowledged,
+ * then dropped), `duplicates` and `stale`. `fail_share` and `stale_share` of a sample are those of
+ * the second. The cost is `monthlyCost` of each part, with the average number of instances over
+ * the window for a part with instances (autoscaled ones included, a dead one still paid for).
  *
- * A request's latency is the sum along the path it takes. A flow has several paths (a hit and a
- * miss, a read that goes to this replica or that one), each with a probability; the **p99** of the
- * flow is the 99th percentile of the paths' latencies, the sum over the nodes the request waits
- * for, **times `TAIL_FACTOR` (2.5)**: a fixed multiple that stands for the bad luck of one request
- * in a hundred (the result page says the numbers are a model). The **delay** of a flow is the
- * same percentile of the sum over everything the request sets off, the work behind a queue
- * included, as seconds with no tail factor: a wait in a queue is not bad luck. For a flow that
- * has no queue the delay is how long the person waits.
+ * ## Where Task 5 hooks in
  *
- * The CDN's 20 ms is an edge hop that every request through it pays, a miss as well as a hit.
- *
- * ## Cost
- *
- * `monthlyCost` of each part, with the average number of instances over the window for a part with
- * instances, and the size of the database a read replica follows.
- *
- * ## Where Task 4 and Task 5 hook in
- *
- * One second of `runDay` goes in this order, and each state array (by part, by node or by flow)
- * is written in one place: the flows' rates (`rate`: spikes and abuse multiply it here, and retries
- * add to the nodes Users calls); what reaches each node (`inReq`, and `carry` for a back arrow);
- * the cache and CDN hit rates of the second (`hitNow`: a flush lowers them); then `servePart` for
- * each part in `plan.order`, which does the capacity (`speedOf`: kills and autoscaling change
- * `instances` before it, a down part has no speed), the backlog (shedding, a queue's limit and a
- * non-durable queue's loss go here, on `back`) and `passOn` (timeouts and retries add to what a
- * node hands its kids; the rate limiter's drops are counted in `rejected`); then the part's
- * latency, `sumBelow` and `holdOf` (a caller's timeout caps what it waits on in `sumBelow`),
- * `flowLatency` (`p99`, `delay`) and `record`, where `fail_share`, `stale_share`, the totals and
- * the peaks are written. `writeUtil` is each part's share of its load that is writes, kept for the
- * replicas' lag. Task 5 reads `samples` and fills `checks` and `first_to_give_way`.
+ * One second goes in this order: the flows' rates; autoscaling's new instances and `events.partsAt`
+ * (dead, down, slow, warm-up); what reaches each node (`inReq`, the retries of the second before
+ * in it); the hit rates; `servePart` for each part in `plan.order` (kills, shedding, a queue's
+ * limit, a worker that cannot pull, `passOn` with duplicates, stale reads and a worker's jobs that
+ * go back); the parts' latency; `outcomes.run` (who works, `userFail`, next second's `mul`);
+ * `holdOf`; `paths.run`; `record` and autoscaling's decision. Per-second data not in `samples`
+ * (peaks, the totals) is written in `record`; checks read `RunResult.samples` and the totals, and
+ * name the first part to give way from `peaks` and the samples' `instances`, `backlog` and `util`.
  */
 
 export const ENGINE_VERSION = '1'
 
-/** The p99 of a flow is its path's latency times this (spec 6.3: a fixed tail factor). */
-export const TAIL_FACTOR = 2.5
-
 /** Seconds between two samples. */
 export const SAMPLE_EVERY_S = 10
-
-/** The share of cacheable reads a CDN answers. My call: the spec gives it no hit rate. */
-export const CDN_HIT = 0.95
-
-/** Past this load a part's service time stops growing; its backlog is what grows then. */
-const SATURATION = 0.97
 
 /** How much of the change in a part's hold time one step takes up. */
 const HOLD_SMOOTHING = 0.2
@@ -114,91 +132,14 @@ const HOLD_SMOOTHING = 0.2
 /** A part with no instances left still divides by something. */
 const MIN_SPEED = 1e-6
 
-// ------------------------------------------------------------------------------------ curves
-
-/** How much slower a part is at utilisation `u` than idle (the header has the numbers). */
-export function congestion(u: number): number {
-  const x = u > 0 ? (u < SATURATION ? u : SATURATION) : 0
-  const x2 = x * x
-  return 1 + (x2 * x2 * x2) / (1 - x)
-}
-
-/** The hit rate of a cache of `gb` GB from the flow's listed `[GB, rate]` points, in size order. */
-export function cacheHitRate(points: [number, number][] | undefined, gb: number): number {
-  if (points === undefined || points.length === 0) return 0
-  const first = points[0]
-  if (gb <= first[0]) return first[1] * (gb > 0 ? gb / first[0] : 0)
-  for (let i = 1; i < points.length; i += 1) {
-    const [lowGb, lowRate] = points[i - 1]
-    const [highGb, highRate] = points[i]
-    if (gb <= highGb) return lowRate + ((gb - lowGb) / (highGb - lowGb)) * (highRate - lowRate)
-  }
-  return points[points.length - 1][1]
-}
-
-interface RateLine {
-  at: number[]
-  level: number[]
-}
-
-function rateLine(flow: Flow): RateLine {
-  return { at: flow.rate.map(p => toSeconds(p[0])), level: flow.rate.map(p => p[1]) }
-}
-
-function lineAt(line: RateLine, t: number): number {
-  const n = line.at.length
-  if (n === 0) return 0
-  if (t <= line.at[0]) return line.level[0]
-  for (let i = 1; i < n; i += 1) {
-    if (t <= line.at[i]) {
-      const span = line.at[i] - line.at[i - 1]
-      if (span <= 0) return line.level[i]
-      return line.level[i - 1] + ((t - line.at[i - 1]) / span) * (line.level[i] - line.level[i - 1])
-    }
-  }
-  return line.level[n - 1]
-}
-
-/** A flow's requests a second at a second of the day, before noise. */
-export function flowRateAt(flow: Flow, seconds: number): number {
-  return lineAt(rateLine(flow), seconds)
-}
-
-// ---------------------------------------------------------------------------------- the run
-
-/** Insertion sort of `count` indexes by `key`, smallest first; the scratch arrays are reused. */
-function sortBy(order: Int32Array, count: number, key: Float64Array): void {
-  for (let i = 0; i < count; i += 1) order[i] = i
-  for (let i = 1; i < count; i += 1) {
-    const at = order[i]
-    let j = i - 1
-    while (j >= 0 && key[order[j]] > key[at]) {
-      order[j + 1] = order[j]
-      j -= 1
-    }
-    order[j + 1] = at
-  }
-}
-
-/** The 99th percentile of what `key` says about each of `count` ways, weighted by `weight`. */
-function percentile99(order: Int32Array, count: number, key: Float64Array, weight: Float64Array): number {
-  sortBy(order, count, key)
-  let total = 0
-  for (let i = 0; i < count; i += 1) total += weight[i]
-  const wanted = 0.99 * total
-  let seen = 0
-  for (let i = 0; i < count; i += 1) {
-    seen += weight[order[i]]
-    if (seen >= wanted - 1e-12) return key[order[i]]
-  }
-  return count > 0 ? key[order[count - 1]] : 0
-}
-
-
-export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
+export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
+  // A `must_handle` index is the problem's to check; any index is fine here.
+  const checked = validateScenario(given, Number.MAX_SAFE_INTEGER)
+  if ('error' in checked) throw new Error(checked.error)
+  const scenario = checked.scenario
   const plan = buildPlan(design, scenario)
-  const { parts, flows, nodePart, nodeFlow, nodeRel, nodeAbs, kids, roots, partNodes, partFlows } = plan
-  const { deferred, ways, feeds, fedBy, noRoute } = plan
+  const { parts, flows, nodePart, nodeFlow, nodeParent, nodeRel, nodeAbs, kids, roots, partNodes, partFlows } = plan
+  const { deferred, feeds, fedBy, noRoute } = plan
   const P = parts.length
   const F = flows.length
   const N = plan.nodeCount
@@ -213,12 +154,30 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
   const noise = flows.map(flow => flow.noise ?? 0)
   const isWrite = flows.map(flow => flow.op === 'write')
   const callers = flows.map(flow => flow.callers ?? Infinity)
-  const isQueue = parts.map(part => part.kind === 'queue')
-  const isFront = parts.map(part => part.kind === 'cache' || part.kind === 'cdn')
-  const isLimiter = parts.map(part => part.kind === 'rate_limiter')
+  const repeat = flows.map(flow => flow.repeat_share ?? 0)
+  const isMoney = flows.map(flow => flow.effect === 'money' && flow.op === 'write')
+  const anyMoney = isMoney.some(m => m)
+  const staleAfter = flows.map(flow => (flow.op === 'read' && flow.fresh_within_s !== undefined ? flow.fresh_within_s : Infinity))
+  const anyFresh = staleAfter.some(limit => limit !== Infinity)
+  const flags = (test: (part: (typeof parts)[number], p: number) => boolean): Uint8Array =>
+    Uint8Array.from(parts.map((part, p) => (test(part, p) ? 1 : 0)))
+  const isQueue = flags(part => part.kind === 'queue')
+  const isFront = flags(part => part.kind === 'cache' || part.kind === 'cdn')
+  const isLimiter = flags(part => part.kind === 'rate_limiter')
+  const isWorker = flags(part => part.kind === 'worker')
+  const isReplica = flags(part => part.kind === 'replica')
+  const sheds = flags(part => part.kind === 'service' && part.knobs.shed)
+  const dedupes = flags(part => (part.kind === 'service' || part.kind === 'worker') && part.knobs.dedupe)
+  const durable = flags(part => part.kind === 'queue' && part.knobs.durable)
   const limits = parts.map(part => (part.kind === 'rate_limiter' ? part.knobs.limit_per_caller : 0))
+  const maxBacklog = parts.map(part => (part.kind === 'queue' ? part.knobs.max_backlog : Infinity))
   // A queue that calls no worker keeps what it takes in.
-  const keeps = parts.map((part, p) => part.kind === 'queue' && feeds.start[p] === feeds.start[p + 1])
+  const keeps = flags((part, p) => part.kind === 'queue' && feeds.start[p] === feeds.start[p + 1])
+  // The queues that feed each worker.
+  const feeders: number[][] = parts.map(() => [])
+  for (let q = 0; q < P; q += 1) {
+    for (let i = feeds.start[q]; i < feeds.start[q + 1]; i += 1) feeders[feeds.list[i]].push(q)
+  }
   // Seconds of a part's time one request of a flow takes at speed 1, and the shares of a flow its nodes have.
   const cost = new Float64Array(P * F)
   const absSum = new Float64Array(P * F)
@@ -241,6 +200,19 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
     if (part.kind === 'cdn') hitBase[n] = CDN_HIT
     else if (part.kind === 'cache') hitBase[n] = cacheHitRate(flows[nodeFlow[n]].hit_by_gb, part.knobs.size_gb)
   }
+  // A node is reached through a balancer, and a write that ends at it can be a duplicate effect.
+  const viaBalancer = new Uint8Array(N)
+  const dedupedBefore = new Uint8Array(N)
+  const isEffect = new Uint8Array(N)
+  for (let n = 0; n < N; n += 1) {
+    const parent = nodeParent[n]
+    if (parent >= 0) {
+      viaBalancer[n] = parts[nodePart[parent]].kind === 'load_balancer' ? 1 : 0
+      dedupedBefore[n] = dedupedBefore[parent] === 1 || dedupes[nodePart[parent]] === 1 ? 1 : 0
+    }
+    const kind = parts[nodePart[n]].kind
+    isEffect[n] = isMoney[nodeFlow[n]] && (kind === 'database' || kind === 'outside') && dedupedBefore[n] === 0 ? 1 : 0
+  }
 
   // ---- state, by part, by node and by flow
   const instances = new Float64Array(P)
@@ -251,32 +223,36 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
   const service = new Float64Array(P)
   const latency = new Float64Array(P)
   const hold = new Float64Array(P)
+  const lag = new Float64Array(P)
   const back = new Float64Array(P * F)
   const inReq = new Float64Array(N)
   const carry = new Float64Array(N)
+  const dupIn = new Float64Array(N)
+  const dupCarry = new Float64Array(N)
   const hitNow = new Float64Array(N)
-  const below = new Float64Array(N)
+  const ownFail = new Float64Array(N)
   const rate = new Float64Array(F)
-  const rejected = new Float64Array(F)
   const inFlow = new Float64Array(F)
   const served = new Float64Array(F)
-  const p99 = new Float64Array(F)
-  const delay = new Float64Array(F)
+  const lostNow = new Float64Array(F)
+  const dupNow = new Float64Array(F)
+  const staleNow = new Float64Array(F)
 
-  let widest = 1
-  // A flow with no work behind a queue takes as long to finish as the person waits for it.
-  const hasAsync = new Uint8Array(F)
-  for (let f = 0; f < F; f += 1) {
-    widest = Math.max(widest, ways.byFlow[f + 1] - ways.byFlow[f])
-    for (let w = ways.byFlow[f]; w < ways.byFlow[f + 1]; w += 1) {
-      const syncLength = ways.sync.start[w + 1] - ways.sync.start[w]
-      if (ways.all.start[w + 1] - ways.all.start[w] !== syncLength) hasAsync[f] = 1
-    }
-  }
-  const chance = new Float64Array(widest)
-  const syncLat = new Float64Array(widest)
-  const fullLat = new Float64Array(widest)
-  const rank = new Int32Array(widest)
+  const events = createEvents(
+    scenario,
+    flows,
+    P,
+    p => {
+      const part = parts[p]
+      return part.kind === 'database' && part.knobs.standby
+    },
+    scenario.cache_warmup_s ?? DEFAULT_WARMUP_S,
+  )
+  const scaleLimit = parts.map(part => ((part.kind === 'service' || part.kind === 'worker') && part.knobs.autoscale_max !== null ? part.knobs.autoscale_max : 0))
+  const autoscaler = createAutoscaler(scaleLimit, parts.map((_, p) => model[p].instances), instances, util)
+  const outcomes = createOutcomes({ plan, users: scenario.users, service, latency, hitNow, ownFail })
+  const paths = createPaths(plan, latency, hitNow)
+  const { kidsNo, kidsOk, mul, rDup, userFail, errShare } = outcomes
 
   // ---- what is written at the end
   const peakUtil = new Float64Array(P).fill(-1)
@@ -284,14 +260,23 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
   const peakBack = new Float64Array(P)
   const instanceSum = new Float64Array(P)
   const requests = new Float64Array(F)
-  const rejectedSum = new Float64Array(F)
   const failedSum = new Float64Array(F)
+  const rejectedSum = new Float64Array(F)
+  const lostSum = new Float64Array(F)
+  const dupSum = new Float64Array(F)
+  const staleSum = new Float64Array(F)
   const samples: Sample[] = []
 
+  /** Instances that can answer right now: none when the part is down. */
+  const healthyOf = (p: number): number => {
+    if (events.down[p] === 1) return 0
+    return instances[p] - Math.min(events.dead[p], instances[p])
+  }
+
   // A part's speed: healthy instances, times how much of each instance's catalogue rate its
-  // in-flight limit leaves (spec 6.3). Kills and autoscaling change `instances` before this runs.
-  const speedOf = (p: number): number => {
-    let speed = instances[p]
+  // in-flight limit leaves (spec 6.3). Kills and autoscaling change the instances before this runs.
+  const speedOf = (p: number, whole: boolean): number => {
+    let speed = whole ? instances[p] : instances[p] - Math.min(events.dead[p], instances[p])
     if (model[p].inFlight > 0) {
       const one = model[p].readRate
       const byHold = model[p].inFlight / hold[p]
@@ -300,41 +285,26 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
     return speed > MIN_SPEED ? speed : MIN_SPEED
   }
 
-  // The time one request takes under each node, the node's own service time and everything it
-  // waits on, summed from the leaves up (a parent has the smaller number). Backlog is not in it.
-  const sumBelow = (): void => {
-    for (let n = N - 1; n >= 0; n -= 1) {
-      const p = nodePart[n]
-      let sum = service[p]
-      if (!isQueue[p]) {
-        const miss = isFront[p] ? 1 - hitNow[n] : 1
-        for (let i = kids.start[n]; i < kids.start[n + 1]; i += 1) {
-          const kid = kids.list[i]
-          sum += nodeRel[kid] * miss * below[kid]
-        }
-      }
-      below[n] = sum
-    }
-  }
   // How long a request holds a thread of a service or a worker, as a smoothed average over its nodes.
   const holdOf = (p: number, initial: boolean): void => {
     if (model[p].inFlight <= 0) return
+    const own = model[p].baseS * events.slow[p]
     let weights = 0
     let held = 0
     for (let i = partNodes.start[p]; i < partNodes.start[p + 1]; i += 1) {
       const n = partNodes.list[i]
       const w = initial ? nodeAbs[n] : inReq[n]
       weights += w
-      held += w * (model[p].baseS + below[n] - service[p])
+      held += w * (own + kidsNo[n])
     }
     if (weights <= 0) {
       for (let i = partNodes.start[p]; i < partNodes.start[p + 1]; i += 1) {
         const n = partNodes.list[i]
         weights += nodeAbs[n]
-        held += nodeAbs[n] * (model[p].baseS + below[n] - service[p])
+        held += nodeAbs[n] * (own + kidsNo[n])
       }
     }
-    const now = weights > 0 ? held / weights : model[p].baseS
+    const now = weights > 0 ? held / weights : own
     hold[p] = initial ? now : hold[p] + HOLD_SMOOTHING * (now - hold[p])
   }
 
@@ -345,11 +315,30 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
     hold[p] = model[p].baseS
   }
   for (let n = 0; n < N; n += 1) hitNow[n] = hitBase[n]
-  sumBelow()
+  outcomes.run()
   for (let p = 0; p < P; p += 1) holdOf(p, true)
+
+  /** The requests a part holds back, all flows together. A queue's are the jobs its workers have not taken up. */
+  const held = (p: number): number => {
+    let sum = 0
+    for (let i = partFlows.start[p]; i < partFlows.start[p + 1]; i += 1) sum += back[p * F + partFlows.list[i]]
+    return sum
+  }
+  const backlogOf = (p: number): number => {
+    let sum = held(p)
+    if (isQueue[p] === 1) {
+      for (let i = feeds.start[p]; i < feeds.start[p + 1]; i += 1) {
+        const worker = feeds.list[i]
+        sum += held(worker) / fedBy[worker]
+      }
+    }
+    return sum
+  }
 
   /** What a part served, shared among its nodes, goes on to the nodes behind them. */
   const passOn = (p: number): void => {
+    const worker = isWorker[p] === 1
+    const replica = isReplica[p] === 1
     for (let i = partNodes.start[p]; i < partNodes.start[p + 1]; i += 1) {
       const n = partNodes.list[i]
       const f = nodeFlow[n]
@@ -357,19 +346,31 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
         inFlow[f] > 0
           ? served[f] * (inReq[n] / inFlow[f])
           : served[f] * (nodeAbs[n] / absSum[p * F + f])
-      if (isFront[p]) {
+      // The part of what arrived that is a redundant copy: a repeat, or a retry after a timeout.
+      const copy = anyMoney && isMoney[f] && inReq[n] > 0 ? dupIn[n] / inReq[n] : 0
+      if (isFront[p] === 1) {
         out *= 1 - hitNow[n]
-      } else if (isLimiter[p]) {
+      } else if (isLimiter[p] === 1) {
         const allowed = limits[p] * callers[f] * nodeAbs[n]
         if (out > allowed) {
-          rejected[f] += out - allowed
+          ownFail[n] = 1 - (1 - ownFail[n]) * (allowed / out)
           out = allowed
         }
       }
+      if (isEffect[n] === 1) dupNow[f] += out * copy
+      if (replica && staleAfter[f] < lag[p]) staleNow[f] += out
+      if (worker) back[p * F + f] += out * (1 - kidsOk[n])
+      const money = anyMoney && isMoney[f]
       for (let j = kids.start[n]; j < kids.start[n + 1]; j += 1) {
         const kid = kids.list[j]
-        if (deferred[kid] === 1) carry[kid] += out * nodeRel[kid]
-        else inReq[kid] += out * nodeRel[kid]
+        const asked = out * nodeRel[kid]
+        if (deferred[kid] === 1) carry[kid] += asked * mul[kid]
+        else inReq[kid] += asked * mul[kid]
+        if (money) {
+          const copies = asked * (copy * mul[kid] + (1 - copy) * rDup[kid])
+          if (deferred[kid] === 1) dupCarry[kid] += copies
+          else dupIn[kid] += copies
+        }
       }
     }
   }
@@ -378,19 +379,64 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
   const servePart = (p: number): void => {
     const first = partFlows.start[p]
     const last = partFlows.start[p + 1]
+    const nodeFirst = partNodes.start[p]
+    const nodeLast = partNodes.start[p + 1]
     if (first === last) {
       util[p] = 0
       writeUtil[p] = 0
       wait[p] = 0
       return
     }
+    const worker = isWorker[p] === 1
+    const dead = Math.min(events.dead[p], instances[p])
+    // A part nothing can answer from turns away everything it is asked. (A worker's jobs wait in the queue.)
+    if (!worker && (events.down[p] === 1 || instances[p] - dead <= 0)) {
+      for (let i = nodeFirst; i < nodeLast; i += 1) {
+        const n = partNodes.list[i]
+        ownFail[n] = 1
+        inReq[n] = 0
+        dupIn[n] = 0
+      }
+      util[p] = 0
+      writeUtil[p] = 0
+      wait[p] = 0
+      return
+    }
     for (let i = first; i < last; i += 1) inFlow[partFlows.list[i]] = 0
-    for (let i = partNodes.start[p]; i < partNodes.start[p + 1]; i += 1) {
+    // Requests that go to a dead instance fail: all of those behind a part called directly, and
+    // only the first seconds' of those behind a balancer.
+    for (let i = nodeFirst; i < nodeLast; i += 1) {
       const n = partNodes.list[i]
+      let fr = 0
+      if (!worker && dead > 0) fr = (viaBalancer[n] === 1 ? Math.min(events.undetected[p], dead) : dead) / instances[p]
+      ownFail[n] = fr
+      if (fr > 0) {
+        inReq[n] *= 1 - fr
+        if (anyMoney) dupIn[n] *= 1 - fr
+      }
       inFlow[nodeFlow[n]] += inReq[n]
     }
-    const speed = speedOf(p)
-    const keep = keeps[p]
+    // A queue over its max backlog drops what arrives: it was acknowledged, so it is lost.
+    if (isQueue[p] === 1) {
+      let arriving = 0
+      for (let i = first; i < last; i += 1) arriving += inFlow[partFlows.list[i]]
+      const room = maxBacklog[p] - backlogOf(p)
+      if (arriving > room && arriving > 0) {
+        const drop = room > 0 ? (arriving - room) / arriving : 1
+        for (let i = first; i < last; i += 1) {
+          const f = partFlows.list[i]
+          lostNow[f] += inFlow[f] * drop
+          inFlow[f] *= 1 - drop
+        }
+        for (let i = nodeFirst; i < nodeLast; i += 1) {
+          const n = partNodes.list[i]
+          inReq[n] *= 1 - drop
+          if (anyMoney) dupIn[n] *= 1 - drop
+        }
+      }
+    }
+    const speed = speedOf(p, worker && instances[p] - dead <= 0)
+    const keep = keeps[p] === 1
     let load = 0
     let writes = 0
     let demand = 0
@@ -406,7 +452,25 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
     demand /= speed
     util[p] = load
     writeUtil[p] = writes
-    const share = demand > 1 ? 1 / demand : 1
+    // Shedding: what would have to wait more than half a second is turned away at once.
+    if (sheds[p] === 1 && load > 0 && demand - 1 > SHED_WAIT_S) {
+      const refused = Math.min(1, (demand - 1 - SHED_WAIT_S) / load)
+      for (let i = first; i < last; i += 1) inFlow[partFlows.list[i]] *= 1 - refused
+      for (let i = nodeFirst; i < nodeLast; i += 1) {
+        const n = partNodes.list[i]
+        ownFail[n] = 1 - (1 - ownFail[n]) * (1 - refused)
+        inReq[n] *= 1 - refused
+        if (anyMoney) dupIn[n] *= 1 - refused
+      }
+      demand -= refused * load
+    }
+    // A worker takes no job while every queue that feeds it is down, or when none of it is alive.
+    let frozen = worker && instances[p] - dead <= 0
+    if (worker && !frozen && feeders[p].length > 0) {
+      frozen = true
+      for (const q of feeders[p]) if (events.down[q] === 0) frozen = false
+    }
+    const share = frozen ? 0 : demand > 1 ? 1 / demand : 1
     let waiting = 0
     for (let i = first; i < last; i += 1) {
       const f = partFlows.list[i]
@@ -417,49 +481,13 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
       back[at] = keep ? back[at] + done : have - done
       waiting += back[at] * cost[at]
     }
-    wait[p] = isQueue[p] ? 0 : waiting / speed
     if (!keep) passOn(p)
-  }
-
-  /** How long a flow takes this second, from the ways through its tree (the header says how). */
-  const flowLatency = (f: number): void => {
-    const first = ways.byFlow[f]
-    const count = ways.byFlow[f + 1] - first
-    for (let w = 0; w < count; w += 1) {
-      const way = first + w
-      let odds = ways.stat[way]
-      for (let i = ways.hits.start[way]; i < ways.hits.start[way + 1]; i += 1) odds *= hitNow[ways.hits.list[i]]
-      for (let i = ways.misses.start[way]; i < ways.misses.start[way + 1]; i += 1) {
-        odds *= 1 - hitNow[ways.misses.list[i]]
-      }
-      let sync = 0
-      for (let i = ways.sync.start[way]; i < ways.sync.start[way + 1]; i += 1) sync += latency[ways.sync.list[i]]
-      let full = 0
-      for (let i = ways.all.start[way]; i < ways.all.start[way + 1]; i += 1) full += latency[ways.all.list[i]]
-      chance[w] = odds
-      syncLat[w] = sync
-      fullLat[w] = full
+    if (worker) {
+      // The jobs that did not work are back in the queue by now.
+      waiting = 0
+      for (let i = first; i < last; i += 1) waiting += back[p * F + partFlows.list[i]] * cost[p * F + partFlows.list[i]]
     }
-    const slowest = percentile99(rank, count, syncLat, chance)
-    p99[f] = slowest * TAIL_FACTOR * 1000
-    delay[f] = hasAsync[f] === 1 ? percentile99(rank, count, fullLat, chance) : slowest
-  }
-
-  /** The requests a part holds back, all flows together. A queue's are the jobs its workers have not taken up. */
-  const held = (p: number): number => {
-    let sum = 0
-    for (let i = partFlows.start[p]; i < partFlows.start[p + 1]; i += 1) sum += back[p * F + partFlows.list[i]]
-    return sum
-  }
-  const backlogOf = (p: number): number => {
-    let sum = held(p)
-    if (isQueue[p]) {
-      for (let i = feeds.start[p]; i < feeds.start[p + 1]; i += 1) {
-        const worker = feeds.list[i]
-        sum += held(worker) / fedBy[worker]
-      }
-    }
-    return sum
+    wait[p] = isQueue[p] === 1 ? 0 : waiting / speed
   }
 
   const record = (t: number, k: number): void => {
@@ -472,9 +500,13 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
       }
     }
     for (let f = 0; f < F; f += 1) {
+      const failing = noRoute[f] === 1 ? rate[f] : rate[f] * userFail[f]
       requests[f] += rate[f]
-      rejectedSum[f] += rejected[f]
-      failedSum[f] += noRoute[f] === 1 ? rate[f] : rejected[f]
+      failedSum[f] += failing
+      if (noRoute[f] === 0) rejectedSum[f] += failing * errShare[f]
+      lostSum[f] += lostNow[f]
+      dupSum[f] += dupNow[f]
+      staleSum[f] += staleNow[f]
     }
     if (k % SAMPLE_EVERY_S !== 0) return
     const sampleFlows: Sample['flows'] = {}
@@ -482,56 +514,98 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
       const lost = noRoute[f] === 1
       sampleFlows[flow.id] = {
         rps: rate[f],
-        p99_ms: lost ? 0 : p99[f],
-        fail_share: lost ? 1 : rate[f] > 0 ? rejected[f] / rate[f] : 0,
-        delay_s: lost ? 0 : delay[f],
-        stale_share: 0,
+        p99_ms: lost ? 0 : paths.p99[f],
+        fail_share: lost ? 1 : rate[f] > 0 ? userFail[f] : 0,
+        delay_s: lost ? 0 : paths.delay[f],
+        stale_share: rate[f] > 0 ? Math.min(1, staleNow[f] / rate[f]) : 0,
       }
     })
     const sampleParts: Sample['parts'] = {}
     parts.forEach((part, p) => {
-      sampleParts[part.id] = { util: util[p], backlog: backlogOf(p), instances: instances[p] }
+      sampleParts[part.id] = { util: util[p], backlog: backlogOf(p), instances: healthyOf(p) }
     })
     samples.push({ t, flows: sampleFlows, parts: sampleParts })
   }
 
+  // ---- events that need the design: a non-durable queue that goes down loses what it held, and
+  // an event hits the part of its kind with the most arrivals, estimated from this second's rates.
+  const loseBacklog = (q: number): void => {
+    for (let i = partFlows.start[q]; i < partFlows.start[q + 1]; i += 1) {
+      const f = partFlows.list[i]
+      lostNow[f] += back[q * F + f]
+      back[q * F + f] = 0
+    }
+    for (let i = feeds.start[q]; i < feeds.start[q + 1]; i += 1) {
+      const w = feeds.list[i]
+      for (let j = partFlows.start[w]; j < partFlows.start[w + 1]; j += 1) {
+        const f = partFlows.list[j]
+        const mine = back[w * F + f] / fedBy[w]
+        lostNow[f] += mine
+        back[w * F + f] -= mine
+      }
+    }
+  }
+  const started = (kind: LiveEvent['kind'], p: number): void => {
+    if (kind === 'queue_down' && isQueue[p] === 1 && durable[p] === 0) loseBacklog(p)
+  }
+  const pick = createPicker(plan, rate, hitBase)
+
   // ---- one second
   for (let k = 0; k < steps; k += 1) {
     const t = start + k
-    // The rate of each flow, one draw each in flow order. (Task 4: spikes multiply `rate`.)
+    // The rate of each flow, one draw each in flow order whatever happens to it.
+    if (events.count > 0) events.flowsAt(t)
     for (let f = 0; f < F; f += 1) {
       const r = rng()
-      rate[f] = lineAt(lines[f], t) * (1 + noise[f] * (2 * r - 1))
-      rejected[f] = 0
+      const sent = events.gated[f] === 1 && events.abuseOn[f] === 0 ? 0 : 1
+      rate[f] = lineAt(lines[f], t) * (1 + noise[f] * (2 * r - 1)) * events.spike[f] * sent
+      lostNow[f] = 0
+      dupNow[f] = 0
+      staleNow[f] = 0
     }
-    // What reaches each node: what was carried over, and what Users hands the first parts.
+    if (autoscaler.count > 0) autoscaler.begin(t)
+    if (events.count > 0) events.partsAt(t, pick, started)
+    ownFail.fill(0)
+    // What reaches each node: what was carried over, and what Users hands the first parts, with
+    // the retries and repeats that go with it.
     if (anyDeferred) {
       for (let n = 0; n < N; n += 1) {
         inReq[n] = carry[n]
         carry[n] = 0
+        dupIn[n] = dupCarry[n]
+        dupCarry[n] = 0
       }
     } else {
       inReq.fill(0)
+      if (anyMoney) dupIn.fill(0)
     }
     for (let f = 0; f < F; f += 1) {
       for (let i = roots.start[f]; i < roots.start[f + 1]; i += 1) {
         const n = roots.list[i]
-        inReq[n] += rate[f] * nodeRel[n]
+        inReq[n] += rate[f] * (1 + repeat[f]) * nodeRel[n] * mul[n]
+        if (isMoney[f]) dupIn[n] += rate[f] * nodeRel[n] * (repeat[f] * mul[n] + rDup[n])
       }
     }
-    // (Task 4: a flush lowers `hitNow` and a warm-up raises it again.)
-    for (let n = 0; n < N; n += 1) hitNow[n] = hitBase[n]
+    if (events.hasFlush) for (let n = 0; n < N; n += 1) hitNow[n] = hitBase[n] * events.warm[nodePart[n]]
+    // A replica is as far behind as its database's writes of the second before make it.
+    if (anyFresh) {
+      for (let p = 0; p < P; p += 1) {
+        const owner = plan.replicaOf[p]
+        if (owner >= 0) lag[p] = replicaLag(writeUtil[owner], wait[owner])
+      }
+    }
 
     for (let i = 0; i < P; i += 1) servePart(plan.order[i])
 
     for (let p = 0; p < P; p += 1) {
-      service[p] = model[p].baseS * congestion(util[p])
+      service[p] = model[p].baseS * events.slow[p] * congestion(util[p])
       latency[p] = service[p] + wait[p]
     }
-    sumBelow()
+    outcomes.run()
     for (let p = 0; p < P; p += 1) holdOf(p, false)
-    for (let f = 0; f < F; f += 1) flowLatency(f)
+    paths.run()
     record(t, k)
+    if (autoscaler.count > 0) autoscaler.end(t)
   }
 
   // ---- the day, summed up
@@ -546,10 +620,10 @@ export function runDay(scenario: LiveScenario, design: DesignGraph): RunResult {
     totals[flow.id] = {
       requests: Math.round(requests[f]),
       failed: Math.round(failedSum[f]),
-      lost: 0,
+      lost: Math.round(lostSum[f]),
       rejected: Math.round(rejectedSum[f]),
-      duplicates: 0,
-      stale: 0,
+      duplicates: Math.round(dupSum[f]),
+      stale: Math.round(staleSum[f]),
     }
   })
   return {

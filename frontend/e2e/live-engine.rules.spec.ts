@@ -1,107 +1,16 @@
 import { expect, test } from '@playwright/test'
 import { toSeconds } from '../lib/live/clock'
 import { ENGINE_VERSION, TAIL_FACTOR, cacheHitRate, congestion, flowRateAt, runDay } from '../lib/live/engine'
-import { PART_LABEL, defaultKnobs } from '../lib/live/parts'
 import { buildPlan } from '../lib/live/plan'
 import { replicaDatabases, routes } from '../lib/live/route'
-import type {
-  DesignGraph, DesignPart, Flow, Knobs, LiveScenario, PartKind, RouteStep, RunResult, Sample,
-} from '../lib/live/types'
+import type { DesignGraph, RouteStep, RunResult, Sample } from '../lib/live/types'
+import { at, graph, notFinite, parts, peak, plain, read, scenario, top, walk, write } from './live-test-kit'
 
 /**
  * Routes (spec 6.2) and the engine's step model (spec 6.3, 8) run on `lib/live/` itself, with
- * tiny designs built by `graph` and scenarios built by `scenario`. It imports the pure rules and
- * uses no `page`. Part ids sort the way their names read, so a test can say which one comes first.
+ * tiny designs built by `graph` and scenarios built by `scenario` (both in `live-test-kit.ts`). It
+ * imports the pure rules and uses no `page`.
  */
-
-// ------------------------------------------------------------------------------------ builders
-
-type Extra = { label?: string; outside?: string }
-type PartSpec = [id: string, kind: PartKind, knobs?: Partial<Knobs>, extra?: Extra]
-
-/** A design from parts and calls, every setting at its default unless the test says otherwise. */
-function graph(parts: PartSpec[], calls: [string, string][], warnings: string[] = []): DesignGraph {
-  return {
-    parts: parts.map(([id, kind, knobs, extra]) => ({
-      id,
-      kind,
-      label: extra?.label ?? PART_LABEL[kind],
-      knobs: { ...defaultKnobs(kind), ...(knobs ?? {}) },
-      ...(extra?.outside === undefined ? {} : { outside: extra.outside }),
-    }) as DesignPart),
-    calls,
-    warnings,
-  }
-}
-
-function scenario(over: Partial<LiveScenario> = {}): LiveScenario {
-  return {
-    version: 3,
-    seed: 4207,
-    window: ['11:00', '12:00'],
-    users: { timeout_ms: 5000, retries: 0, retry_after_ms: 1000 },
-    outside: [],
-    flows: [],
-    events: [],
-    checks: [],
-    ...over,
-  }
-}
-
-function read(id: string, rate: [string, number][], over: Partial<Flow> = {}): Flow {
-  return { id, label: `Flow ${id}`, op: 'read', rate, ...over }
-}
-
-function write(id: string, rate: [string, number][], over: Partial<Flow> = {}): Flow {
-  return { id, label: `Flow ${id}`, op: 'write', rate, ...over }
-}
-
-/** The sample at a time of day. Samples are 10 s apart from the start of the window. */
-function at(result: RunResult, clock: string): Sample {
-  const t = toSeconds(clock)
-  const found = result.samples.find(s => s.t === t)
-  if (found === undefined) throw new Error(`No sample at ${clock}`)
-  return found
-}
-
-function peak(result: RunResult, part: string): RunResult['peaks'][number] {
-  const found = result.peaks.find(p => p.part === part)
-  if (found === undefined) throw new Error(`No peak for ${part}`)
-  return found
-}
-
-/** The highest value a series reaches over the samples. */
-function top(result: RunResult, pick: (s: Sample) => number): number {
-  let best = -Infinity
-  for (const s of result.samples) best = Math.max(best, pick(s))
-  return best
-}
-
-/** Users -> service -> database: the smallest design that answers a read and a write. */
-function plain(serviceKnobs: Partial<Knobs> = {}, dbKnobs: Partial<Knobs> = {}): DesignGraph {
-  return graph(
-    [['a-users', 'users'], ['b-svc', 'service', serviceKnobs], ['c-db', 'database', dbKnobs]],
-    [['a-users', 'b-svc'], ['b-svc', 'c-db']],
-  )
-}
-
-/** Paths to every number in a value that is not finite: a JSON round trip would turn each into null. */
-function notFinite(value: unknown, path = 'result'): string[] {
-  if (typeof value === 'number') return Number.isFinite(value) ? [] : [path]
-  if (Array.isArray(value)) return value.flatMap((item, i) => notFinite(item, `${path}[${i}]`))
-  if (typeof value === 'object' && value !== null) {
-    return Object.entries(value).flatMap(([key, item]) => notFinite(item, `${path}.${key}`))
-  }
-  return []
-}
-
-function walk(step: RouteStep): RouteStep[] {
-  return [step, ...step.calls.flatMap(walk)]
-}
-
-function parts(step: RouteStep | null): string[] {
-  return step === null ? [] : walk(step).map(s => s.part)
-}
 
 // ------------------------------------------------------------------------------------ the curves
 
@@ -592,8 +501,9 @@ test.describe('runDay: the step model', () => {
   })
 
   test('users, service, queue, workers x2, database: 200/s of writes leaves the queue growing 100 a second', () => {
+    // A queue that is allowed to hold what it is given: its default limit of 100,000 is Task 4's.
     const design = graph(
-      [['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue'], ['d-w', 'worker'], ['e-db', 'database']],
+      [['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue', { max_backlog: 10000000 }], ['d-w', 'worker'], ['e-db', 'database']],
       [['a-users', 'b-svc'], ['b-svc', 'c-q'], ['c-q', 'd-w'], ['d-w', 'e-db']],
     )
     const result = runDay(scenario({ flows: [write('w', [['11:00', 200]])] }), design)
@@ -614,9 +524,10 @@ test.describe('runDay: the step model', () => {
   })
 
   test('workers that wait on a 2-second outside service get through at most 8 jobs a second', () => {
+    const roomy = { max_backlog: 10000000 }
     const design = graph(
       [
-        ['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue'], ['d-w', 'worker'],
+        ['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue', roomy], ['d-w', 'worker'],
         ['e-pay', 'outside', {}, { outside: 'slowpay' }],
       ],
       [['a-users', 'b-svc'], ['b-svc', 'c-q'], ['c-q', 'd-w'], ['d-w', 'e-pay']],
@@ -634,7 +545,7 @@ test.describe('runDay: the step model', () => {
     // With more worker instances the same outside service lets more through.
     const wide = graph(
       [
-        ['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue'], ['d-w', 'worker', { instances: 4 }],
+        ['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue', roomy], ['d-w', 'worker', { instances: 4 }],
         ['e-pay', 'outside', {}, { outside: 'slowpay' }],
       ],
       [['a-users', 'b-svc'], ['b-svc', 'c-q'], ['c-q', 'd-w'], ['d-w', 'e-pay']],

@@ -58,6 +58,10 @@ export interface Plan {
   nodeCount: number
   nodePart: Int32Array
   nodeFlow: Int32Array
+  /** The node a node is called from, or -1 for the nodes Users calls. */
+  nodeParent: Int32Array
+  /** 1 for a node that starts a new group among its siblings: the first of a kind that is not the first call. */
+  newGroup: Uint8Array
   /** The share of its parent's output that goes to the node: 1 over the alternatives it splits with. */
   nodeRel: Float64Array
   /** The share of the flow that reaches the node by the splits alone. */
@@ -169,6 +173,19 @@ export function buildPlan(design: DesignGraph, scenario: LiveScenario): Plan {
     noRoute.push(flowRoots[f].length === 0)
   })
   const nodeCount = nodePart.length
+
+  // Siblings of one kind are alternatives; a node that starts a different kind starts a new call.
+  const newGroup = new Uint8Array(nodeCount)
+  const markGroups = (list: number[]): void => {
+    let last = ''
+    list.forEach((k, i) => {
+      const key = groupKey(parts[nodePart[k]])
+      if (i > 0 && key !== last) newGroup[k] = 1
+      last = key
+    })
+  }
+  nodeKids.forEach(markGroups)
+  flowRoots.forEach(markGroups)
 
   const partNodes: number[][] = parts.map(() => [])
   const partFlows: number[][] = parts.map(() => [])
@@ -289,6 +306,7 @@ export function buildPlan(design: DesignGraph, scenario: LiveScenario): Plan {
   return {
     parts, flows, hasUsers: design.parts.some(p => p.kind === 'users'), nodeCount,
     nodePart: Int32Array.from(nodePart), nodeFlow: Int32Array.from(nodeFlow),
+    nodeParent: Int32Array.from(nodeParent), newGroup,
     nodeRel: Float64Array.from(nodeRel), nodeAbs: Float64Array.from(nodeAbs),
     kids: csr(nodeKids), roots: csr(flowRoots), partNodes: csr(partNodes), partFlows: csr(partFlows),
     order: Int32Array.from(order), deferred: Uint8Array.from(deferred.map(d => (d ? 1 : 0))), ways,
