@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { toSeconds } from '../lib/live/clock'
 import { ENGINE_VERSION, TAIL_FACTOR, cacheHitRate, congestion, flowRateAt, runDay } from '../lib/live/engine'
 import { PART_LABEL, defaultKnobs } from '../lib/live/parts'
+import { buildPlan } from '../lib/live/plan'
 import { replicaDatabases, routes } from '../lib/live/route'
 import type {
   DesignGraph, DesignPart, Flow, Knobs, LiveScenario, PartKind, RouteStep, RunResult, Sample,
@@ -313,6 +314,67 @@ test.describe('routes: how a request moves through a design', () => {
     const out2 = routes(self, sc)
     expect(out2.warnings).toEqual(['Arrows go round in a circle at Loop.'])
     expect(parts(out2.routes.f)).toEqual(['a-users', 'b-svc'])
+  })
+})
+
+test.describe('the engine runs the shares the route gives', () => {
+  /** The steps under Users, in the order the plan numbers its nodes (parent before kids). */
+  function preorder(step: RouteStep | null): RouteStep[] {
+    return step === null ? [] : step.calls.flatMap(walk)
+  }
+
+  test('each node has the share of its route step, for load balancer, cache, CDN, replica and outside designs', () => {
+    const lb = graph(
+      [['a-users', 'users'], ['b-lb', 'load_balancer'], ['c-s1', 'service'], ['d-s2', 'service'], ['e-s3', 'service'], ['f-db', 'database']],
+      [['a-users', 'b-lb'], ['b-lb', 'c-s1'], ['b-lb', 'd-s2'], ['b-lb', 'e-s3'], ['c-s1', 'f-db'], ['d-s2', 'f-db'], ['e-s3', 'f-db']],
+    )
+    const caches = graph(
+      [['a-users', 'users'], ['b-svc', 'service'], ['c-c1', 'cache'], ['d-c2', 'cache'], ['e-db', 'database'], ['f-q', 'queue']],
+      [['a-users', 'b-svc'], ['b-svc', 'c-c1'], ['b-svc', 'd-c2'], ['b-svc', 'e-db'], ['b-svc', 'f-q']],
+    )
+    const cdn = graph(
+      [['a-users', 'users'], ['b-cdn', 'cdn'], ['c-lb', 'load_balancer'], ['d-s1', 'service'], ['e-s2', 'service']],
+      [['a-users', 'b-cdn'], ['b-cdn', 'c-lb'], ['c-lb', 'd-s1'], ['c-lb', 'e-s2']],
+    )
+    const replicas = graph(
+      [['a-users', 'users'], ['b-svc', 'service'], ['c-db', 'database'], ['d-r1', 'replica'], ['e-r2', 'replica'], ['f-r3', 'replica']],
+      [['a-users', 'b-svc'], ['b-svc', 'c-db'], ['c-db', 'd-r1'], ['c-db', 'e-r2'], ['c-db', 'f-r3']],
+    )
+    const outside = graph(
+      [['a-users', 'users'], ['b-svc', 'service'], ['c-pay', 'outside', {}, { outside: 'pay' }], ['d-sms', 'outside', {}, { outside: 'sms' }], ['e-q', 'queue'], ['f-w1', 'worker'], ['g-w2', 'worker']],
+      [['a-users', 'b-svc'], ['b-svc', 'c-pay'], ['b-svc', 'd-sms'], ['b-svc', 'e-q'], ['e-q', 'f-w1'], ['e-q', 'g-w2'], ['f-w1', 'c-pay']],
+    )
+    const sc = scenario({
+      outside: [
+        { id: 'pay', label: 'Pay', takes: ['reads', 'writes'], capacity: 400, latency_ms: 180 },
+        { id: 'sms', label: 'Sms', takes: ['reads', 'writes'], capacity: 400, latency_ms: 60 },
+      ],
+      flows: [
+        read('a-read', [['11:00', 10]], { cacheable: true }),
+        write('b-write', [['11:00', 10]]),
+      ],
+    })
+    for (const design of [lb, caches, cdn, replicas, outside]) {
+      const plan = buildPlan(design, sc)
+      const out = routes(design, sc).routes
+      let at = 0
+      sc.flows.forEach((flow, f) => {
+        const expected = preorder(out[flow.id])
+        expect(plan.partNodes.list.length).toBeGreaterThan(0)
+        const nodes: number[] = []
+        for (let n = 0; n < plan.nodeCount; n += 1) if (plan.nodeFlow[n] === f) nodes.push(n)
+        expect(nodes.length).toBe(expected.length)
+        nodes.forEach((n, i) => {
+          expect(plan.parts[plan.nodePart[n]].id).toBe(expected[i].part)
+          expect(plan.nodeAbs[n]).toBe(expected[i].share)
+        })
+        at += nodes.length
+      })
+      expect(at).toBe(plan.nodeCount)
+    }
+    // A split is by thirds: the shares are the route's and so are their sums.
+    const thirds = preorder(routes(lb, sc).routes['b-write'])
+    expect(thirds.filter(s => s.part !== 'b-lb' && s.part !== 'f-db').map(s => s.share)).toEqual([1 / 3, 1 / 3, 1 / 3])
   })
 })
 

@@ -140,26 +140,22 @@ export function buildPlan(design: DesignGraph, scenario: LiveScenario): Plan {
   const nodeAsync: boolean[] = []
   const nodeKids: number[][] = []
 
-  const add = (steps: RouteStep[], flow: number, parent: number, parentAbs: number): number[] => {
-    const counts = new Map<string, number>()
-    const listed = steps.filter(s => partIndex.has(s.part))
-    for (const s of listed) {
-      const key = groupKey(parts[partIndex.get(s.part) as number])
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
+  // A node's shares are the route's own: `share` is what reaches it, and its share of its parent's
+  // output is the one over the other. The split rule lives in `route.ts` alone.
+  const add = (steps: RouteStep[], flow: number, parent: number, parentShare: number): number[] => {
     const made: number[] = []
-    for (const s of listed) {
-      const p = partIndex.get(s.part) as number
-      const rel = 1 / (counts.get(groupKey(parts[p])) as number)
+    for (const s of steps) {
+      const p = partIndex.get(s.part)
+      if (p === undefined) continue
       const n = nodePart.length
       nodePart.push(p)
       nodeFlow.push(flow)
       nodeParent.push(parent)
-      nodeRel.push(rel)
-      nodeAbs.push(parentAbs * rel)
+      nodeRel.push(parentShare > 0 ? s.share / parentShare : 0)
+      nodeAbs.push(s.share)
       nodeAsync.push(s.async === true)
       nodeKids.push([])
-      nodeKids[n] = add(s.calls, flow, n, parentAbs * rel)
+      nodeKids[n] = add(s.calls, flow, n, s.share)
       made.push(n)
     }
     return made
@@ -169,7 +165,7 @@ export function buildPlan(design: DesignGraph, scenario: LiveScenario): Plan {
   const noRoute: boolean[] = []
   flows.forEach((flow, f) => {
     const route = routed.routes[flow.id]
-    flowRoots.push(route === null || route === undefined ? [] : add(route.calls, f, -1, 1))
+    flowRoots.push(route === null || route === undefined ? [] : add(route.calls, f, -1, route.share))
     noRoute.push(flowRoots[f].length === 0)
   })
   const nodeCount = nodePart.length

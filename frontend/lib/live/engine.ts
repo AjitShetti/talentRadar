@@ -71,6 +71,8 @@ import type { DesignGraph, Flow, LiveScenario, RunResult, Sample } from './types
  * included, as seconds with no tail factor: a wait in a queue is not bad luck. For a flow that
  * has no queue the delay is how long the person waits.
  *
+ * The CDN's 20 ms is an edge hop that every request through it pays, a miss as well as a hit.
+ *
  * ## Cost
  *
  * `monthlyCost` of each part, with the average number of instances over the window for a part with
