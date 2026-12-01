@@ -364,6 +364,8 @@ def _design(state: DayState, problem: DesignProblem) -> dict[str, Any]:
         "minutes": problem.minutes,
         "topics": list(problem.topics),
         "has_answer": state.has_answer,
+        # Only whether: the scenario itself comes with the problem's own page.
+        "live": problem.live is not None,
     }
 
 

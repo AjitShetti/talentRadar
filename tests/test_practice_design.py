@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,6 +37,27 @@ GOOD = {
     "show_in_answer": ["Where the cache sits"],
 }
 
+#: The smallest scenario that is valid: one flow, one check, which proves the problem's line 0.
+LIVE: dict[str, Any] = {
+    "version": 1,
+    "seed": 7,
+    "window": ["09:00", "10:00"],
+    "users": {"timeout_ms": 5000, "retries": 0, "retry_after_ms": 0},
+    "outside": [],
+    "flows": [{"id": "read", "label": "Reads", "op": "read", "rate": [["09:00", 10]]}],
+    "events": [],
+    "checks": [
+        {
+            "id": "fast",
+            "kind": "latency",
+            "flow": "read",
+            "p99_ms": 500,
+            "label": "Fast",
+            "must_handle": 0,
+        }
+    ],
+}
+
 
 def problem(
     slug: str,
@@ -52,6 +75,11 @@ def problem(
         must_handle=("One case.",),
         show_in_answer=("One thing.",),
     )
+
+
+def live(item: DesignProblem) -> DesignProblem:
+    """``item`` with a scenario, which is all the picker looks at."""
+    return replace(item, live=LIVE)
 
 
 def done(slug: str, day: date, *, topic: str = "caching", is_done: bool = True) -> HistoryItem:
@@ -194,6 +222,90 @@ def test_a_neglected_topic_is_drawn_more_often_than_a_recent_one() -> None:
     assert sum(1 for item in drawn if item and item.problem.slug == "fresh") > 200
 
 
+# A pool with no live problem is drawn as it was before a problem could be live: pinned below.
+MULTI = [problem(f"m-{n:02d}", topics=(DESIGN_TOPICS[n % 4],)) for n in range(12)]
+#: Three picks (no swap, one swap, two swaps) for each of twenty people, drawn before ``live`` existed.
+BEFORE_LIVE = [
+    ["m-03", "m-06", "m-10"], ["m-03", "m-05", "m-00"], ["m-11", "m-03", "m-06"],
+    ["m-05", "m-11", "m-04"], ["m-09", "m-08", "m-07"], ["m-08", "m-02", "m-01"],
+    ["m-11", "m-04", "m-02"], ["m-08", "m-05", "m-01"], ["m-05", "m-11", "m-00"],
+    ["m-03", "m-05", "m-04"], ["m-09", "m-05", "m-02"], ["m-06", "m-07", "m-11"],
+    ["m-07", "m-09", "m-04"], ["m-01", "m-06", "m-10"], ["m-04", "m-02", "m-03"],
+    ["m-01", "m-11", "m-04"], ["m-07", "m-10", "m-01"], ["m-11", "m-07", "m-03"],
+    ["m-11", "m-06", "m-08"], ["m-09", "m-08", "m-00"],
+]  # fmt: skip
+PEOPLE = [f"4f1c2d3e-0000-4000-8000-{n:012d}" for n in range(20)]
+
+
+def slugs_for(problems: Sequence[DesignProblem], user_id: str, swaps: int = 3) -> list[str]:
+    """The slugs of the first ``swaps`` picks of one person, the pick and then each swap."""
+    picked = [pick(problems, user_id=user_id, swaps=swap) for swap in range(swaps)]
+    return [item.problem.slug for item in picked if item is not None]
+
+
+def test_a_pool_with_no_live_problem_is_drawn_exactly_as_before() -> None:
+    assert [slugs_for(MULTI, person) for person in PEOPLE] == BEFORE_LIVE
+
+
+def test_a_scenario_is_no_part_of_what_makes_two_problems_equal() -> None:
+    assert live(problem("a")) == problem("a")
+    assert hash(live(problem("a"))) == hash(problem("a"))
+    assert "version" not in repr(live(problem("a")))
+
+
+def test_a_live_problem_is_preferred_within_the_drawn_topic() -> None:
+    plain, scenario = problem("a-plain"), live(problem("b-live"))
+    # With no scenario marked the draw reaches both, so the preference below is not an accident of the seeds.
+    unmarked = {slugs_for([plain, problem("b-live")], person, 1)[0] for person in PEOPLE}
+    assert unmarked == {"a-plain", "b-live"}
+    for person in PEOPLE:
+        assert slugs_for([plain, scenario], person, 1) == ["b-live"]
+        assert slugs_for([scenario, plain], person, 1) == ["b-live"]
+
+
+def test_the_topic_is_drawn_without_looking_at_which_problems_are_live() -> None:
+    marked = [live(item) if n % 3 == 0 else item for n, item in enumerate(MULTI)]
+    for person in PEOPLE:
+        before, after = pick(MULTI, user_id=person), pick(marked, user_id=person)
+        assert before is not None and after is not None
+        assert before.topic == after.topic
+        assert before.reason == after.reason
+
+
+def test_a_live_problem_on_another_topic_does_not_pull_the_draw_to_its_topic() -> None:
+    on_cache = [problem("cache-a"), problem("cache-b")]
+    elsewhere = live(problem("queue-live", topics=("queues",)))
+    topics = set()
+    for person in PEOPLE:
+        picked = pick([*on_cache, elsewhere], user_id=person)
+        assert picked is not None
+        topics.add(picked.topic)
+        expected = "queue-live" if picked.topic == "queues" else "cache-"
+        assert picked.problem.slug.startswith(expected)
+    assert topics == {"caching", "queues"}
+
+
+def test_the_preference_is_among_problems_not_done_so_a_done_live_problem_gives_way() -> None:
+    plain, scenario = problem("a-plain"), live(problem("b-live"))
+    history = [done("b-live", DAY - timedelta(days=3))]
+    for person in PEOPLE:
+        picked = pick([plain, scenario], user_id=person, history=history)
+        assert picked is not None
+        assert picked.problem.slug == "a-plain"
+        assert picked.repeat is False
+
+
+def test_a_swap_moves_on_from_the_live_problem_once_it_has_been_seen() -> None:
+    plain, scenario = problem("a-plain"), live(problem("b-live"))
+    for person in PEOPLE:
+        assert slugs_for([plain, scenario], person, 2) == ["b-live", "a-plain"]
+
+
+def test_with_several_live_problems_on_a_topic_each_can_be_drawn_and_no_plain_one_is() -> None:
+    pool = [problem("a-plain"), live(problem("b-live")), live(problem("c-live"))]
+    assert {slugs_for(pool, person, 1)[0] for person in PEOPLE} == {"b-live", "c-live"}
+
+
 def test_parse_problem_reads_a_good_file() -> None:
     parsed = parse_problem(GOOD)
     assert parsed.slug == "url-shortener"
@@ -245,6 +357,64 @@ def test_parse_problem_refuses_a_missing_key() -> None:
 def test_parse_problem_refuses_what_is_not_an_object() -> None:
     with pytest.raises(ValueError):
         parse_problem(["not", "an", "object"])
+
+
+def test_a_problem_without_a_scenario_has_none() -> None:
+    assert parse_problem(GOOD).live is None
+
+
+def test_parse_problem_keeps_a_live_scenario() -> None:
+    parsed = parse_problem({**GOOD, "live": LIVE})
+    assert parsed.live == LIVE
+    assert parsed == parse_problem(GOOD)
+
+
+def test_the_scenario_kept_is_a_copy_of_what_the_file_said() -> None:
+    raw: dict[str, Any] = {**GOOD, "live": json.loads(json.dumps(LIVE))}
+    parsed = parse_problem(raw)
+    raw["live"]["flows"][0]["label"] = "Changed afterwards"
+    assert parsed.live is not None
+    assert parsed.live["flows"][0]["label"] == "Reads"
+
+
+def test_a_bad_scenario_names_the_live_block_and_what_is_wrong_in_it() -> None:
+    bad = {**LIVE, "flows": [{**LIVE["flows"][0], "noise": 0.9}]}
+    with pytest.raises(ValueError, match=r"^live: flows\[0\]\.noise: must be 0 to 0\.3$"):
+        parse_problem({**GOOD, "live": bad})
+
+
+def test_a_scenario_may_only_point_at_the_problems_own_lines() -> None:
+    # GOOD has one must_handle line, so line 1 is past the end of it.
+    pointing = {**LIVE, "checks": [{**LIVE["checks"][0], "must_handle": 1}]}
+    with pytest.raises(
+        ValueError, match=r"checks\[0\]\.must_handle: must be a whole number 0 to 0"
+    ):
+        parse_problem({**GOOD, "live": pointing})
+    longer = {**GOOD, "must_handle": ["One.", "Two."], "live": pointing}
+    assert parse_problem(longer).live == pointing
+
+
+@pytest.mark.parametrize("value", [None, [], "live", 7, {}])
+def test_a_scenario_that_is_not_one_is_refused(value: object) -> None:
+    with pytest.raises(ValueError, match=r"^live: "):
+        parse_problem({**GOOD, "live": value})
+
+
+def test_a_missing_key_is_still_missing_when_there_is_a_scenario() -> None:
+    without = {key: value for key, value in GOOD.items() if key != "summary"}
+    with pytest.raises(ValueError, match="summary"):
+        parse_problem({**without, "live": LIVE})
+
+
+def test_load_problems_keeps_a_scenario_and_skips_a_file_whose_scenario_is_bad(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "01-live.json").write_text(json.dumps({**GOOD, "live": LIVE}), encoding="utf-8")
+    broken = {**GOOD, "slug": "broken", "live": {**LIVE, "seed": -1}}
+    (tmp_path / "02-broken.json").write_text(json.dumps(broken), encoding="utf-8")
+    loaded = load_problems(tmp_path)
+    assert [item.slug for item in loaded] == ["url-shortener"]
+    assert loaded[0].live == LIVE
 
 
 def test_load_problems_skips_a_bad_file_and_keeps_the_rest(tmp_path: Path) -> None:

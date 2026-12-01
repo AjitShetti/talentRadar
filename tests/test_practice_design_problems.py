@@ -20,6 +20,8 @@ from domain.practice_topics import Track
 from services.practice.design_catalogue import DESIGN_DIR, load_problems, parse_problem
 
 FILES = sorted(Path(DESIGN_DIR).glob("*.json"))
+#: The problems that run live from the first release; more are added as their scenarios are written.
+LAUNCH = ("lunch-rush-order-status", "transit-card-top-up", "partner-api-limits")
 REAL_COMPANIES = (
     "Flipkart",
     "Swiggy",
@@ -65,6 +67,19 @@ def test_slugs_are_unique_and_match_their_files() -> None:
 def test_the_loader_reads_every_file() -> None:
     load_problems.cache_clear()
     assert len(load_problems()) == len(PROBLEMS)
+
+
+def test_the_loader_keeps_each_live_scenario_a_file_carries() -> None:
+    load_problems.cache_clear()
+    loaded = {problem.slug: problem for problem in load_problems()}
+    for file in FILES:
+        raw = json.loads(file.read_text("utf-8"))
+        assert loaded[raw["slug"]].live == raw.get("live"), file.name
+
+
+def test_the_launch_problems_run_live() -> None:
+    live = {problem.slug for problem in PROBLEMS if problem.live is not None}
+    assert set(LAUNCH) <= live
 
 
 @pytest.mark.parametrize("track", get_args(Track))

@@ -15,6 +15,7 @@ Opening, saving and reading a system design answer (spec 4.5). No model call hap
 
 from __future__ import annotations
 
+import copy
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -104,6 +105,7 @@ async def open_day(
 
 
 def _problem(problem: DesignProblem) -> dict[str, Any]:
+    """The problem as the solve page gets it: ``live`` is its Live day scenario, or ``None``."""
     return {
         "slug": problem.slug,
         "title": problem.title,
@@ -113,6 +115,8 @@ def _problem(problem: DesignProblem) -> dict[str, Any]:
         "context": list(problem.context),
         "must_handle": list(problem.must_handle),
         "show_in_answer": list(problem.show_in_answer),
+        # A copy: the catalogue is shared by every request in the process.
+        "live": copy.deepcopy(problem.live),
     }
 
 

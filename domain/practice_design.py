@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -76,6 +76,9 @@ class DesignProblem:
     context: tuple[str, ...]
     must_handle: tuple[str, ...]
     show_in_answer: tuple[str, ...]
+    #: A Live day scenario (``domain.practice_live``): the day the page can run a design through. It is
+    #: a dict, so it is no part of what makes two problems equal, and it stays out of a repr.
+    live: dict[str, Any] | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -138,7 +141,10 @@ def _draw_fresh(
     topics = sorted({topic for problem in pool for topic in problem.topics})
     weights = [_topic_weight(topic, last, day) for topic in topics]
     topic = rng.choices(topics, weights=weights)[0]
-    problem = rng.choice([item for item in pool if topic in item.topics])
+    on_topic = [item for item in pool if topic in item.topics]
+    # A problem that can run live is preferred within the topic; the topic itself is drawn as before.
+    live = [item for item in on_topic if item.live is not None]
+    problem = rng.choice(live or on_topic)
     return DesignPick(problem=problem, topic=topic, reason=_reason(topic, last, day), repeat=False)
 
 
@@ -155,8 +161,9 @@ def pick_design(
 
     Candidates are the problems of ``track`` and of ``general``, or every problem when none
     fits. Draw a topic by the same neglect rule the DSA pick uses, then a problem on it that
-    is not done. When every candidate is done, the one done longest ago comes back and says
-    so. Each swap is a fresh draw that never repeats an earlier one of the same day unless
+    is not done, preferring one that carries a Live day scenario (the topic draw never looks at
+    that, so live days come up more often without changing the topic rule). When every
+    candidate is done, the one done longest ago comes back and says so. Each swap is a fresh draw that never repeats an earlier one of the same day unless
     nothing else is left.
 
     Only history strictly before ``day`` counts, so marking today's problem done cannot

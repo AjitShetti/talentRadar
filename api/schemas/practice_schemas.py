@@ -63,6 +63,9 @@ class PracticeDesignBlockSchema(BaseModel):
     minutes: int
     topics: list[str]
     has_answer: bool
+    live: bool = Field(
+        description="Whether the problem has a Live day scenario to run a design through"
+    )
 
 
 class PracticeTodaySchema(BaseModel):
@@ -407,6 +410,9 @@ class DesignProblemSchema(BaseModel):
     context: list[str]
     must_handle: list[str]
     show_in_answer: list[str]
+    live: dict[str, Any] | None = Field(
+        description="The Live day scenario (domain.practice_live), or null when the problem has none"
+    )
 
 
 class DesignAnswerSchema(BaseModel):

@@ -1556,9 +1556,45 @@ class TestDayKinds:
         assert payload["kind"] == "design"
         assert payload["question"] is None
         assert payload["design"]["slug"].startswith("design-problem-")
-        assert set(payload["design"]) == {"slug", "title", "minutes", "topics", "has_answer"}
+        assert set(payload["design"]) == {
+            "slug",
+            "title",
+            "minutes",
+            "topics",
+            "has_answer",
+            "live",
+        }
         assert payload["catalogue"] == "ok"
         assert " — " in payload["reason"]
+
+    async def test_a_design_problem_with_no_scenario_is_not_live(self, asha: str) -> None:
+        assert (await daily.today(asha, now=TUESDAY))["design"]["live"] is False
+
+    async def test_a_design_problem_with_a_scenario_says_it_is_live(
+        self, asha: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            daily,
+            "load_problems",
+            lambda: tuple(replace(p, live={"version": 1}) for p in DESIGN_LIST),
+        )
+        design = (await daily.today(asha, now=TUESDAY))["design"]
+        assert design["live"] is True
+        # The flag is all that the Today card gets: the scenario itself is served with the problem.
+        assert "version" not in design
+
+    async def test_the_days_pick_prefers_the_problems_that_are_live(
+        self, asha: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        shown = (await daily.today(asha, now=TUESDAY))["design"]["slug"]
+        marked = tuple(
+            replace(p, live={"version": 1}) if p.slug != shown else p for p in DESIGN_LIST
+        )
+        monkeypatch.setattr(daily, "load_problems", lambda: marked)
+        again = (await daily.today(asha, now=TUESDAY))["design"]
+        # The other problems are live now, and the draw prefers them, so the pick moves to one of them.
+        assert again["slug"] != shown
+        assert again["live"] is True
 
     async def test_a_monday_is_a_dsa_day(self, asha: str) -> None:
         payload = await daily.today(asha, now=MONDAY)
