@@ -12,6 +12,7 @@ GET    /practice/history        - the calendar and its counts (weeks 1-53)
 GET    /practice/design/{slug}         - a design problem and an answer (?day=YYYY-MM-DD)
 PUT    /practice/design/{slug}/answer  - save the open answer
 POST   /practice/design/{slug}/feedback - read it now; a problem is said in the 200 body
+POST   /practice/design/{slug}/run      - store a Live day run on the open answer
 GET    /practice/challenges            - the open build, when the next opens, the last twelve
 GET    /practice/challenges/{slug}     - one build's brief and the caller's own attempt
 POST   /practice/challenges/{slug}/start        - press Start: the clock and the proof code
@@ -56,11 +57,13 @@ from api.schemas.practice_schemas import (
     DoneRequestSchema,
     FeelRequestSchema,
     HeldAttemptsSchema,
+    LiveRunSchema,
     OverallBoardSchema,
     OverrideRequestSchema,
     PracticeHistorySchema,
     PracticeSettingsSchema,
     PracticeTodaySchema,
+    RunSummarySchema,
     SettingsRequestSchema,
     SubmissionRequestSchema,
 )
@@ -170,6 +173,16 @@ async def get_design_feedback(
 ) -> dict[str, Any]:
     """Mark the day done and read the open answer. Over a limit, ``feedback_problem`` says so."""
     return await _answer(design_feedback.request_feedback(user_id, slug))
+
+
+@router.post("/design/{slug}/run", response_model=LiveRunSchema)
+async def record_design_run(
+    user_id: CurrentUserId,
+    slug: Annotated[str, PathParam(min_length=1, max_length=128)],
+    body: RunSummarySchema,
+) -> dict[str, Any]:
+    """Store the Live day run the page just made on the open answer. 409 when none is open."""
+    return await _answer(design.record_run(user_id, slug, body.model_dump(by_alias=True)))
 
 
 @router.get("/challenges", response_model=ChallengesOverviewSchema)

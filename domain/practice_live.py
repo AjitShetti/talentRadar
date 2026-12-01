@@ -23,16 +23,33 @@ JavaScript, and each place is named where it happens:
   removes, and a label's length is counted in code points;
 * keys are sorted by UTF-16 code unit, as ``Array.prototype.sort`` does.
 
+The second half of the module is what the server needs of a drawing and a run (spec 9.1 and 9.2):
+
+* ``clamp_knobs`` and ``read_parts`` are Python copies of ``clampKnobs`` in
+  ``frontend/lib/live/parts.ts`` and of the part reading in ``readDesign`` (``design.ts``). The
+  stored label of the part that gave way and the hash of a drawing's parts both come from them, and
+  a drawing is anything anyone can edit, so every value is read, never trusted. They are kept alike
+  by ``frontend/e2e/live-design-cases.json``, which ``tests/test_practice_live_run.py`` and
+  ``frontend/e2e/live-design-cases.rules.spec.ts`` both read. Reading a drawing here needs no
+  scenario, so it keeps every part (a second Users part, an outside service the problem lacks) that
+  the page would leave out. Changing such a part makes a stored run read as an earlier one though
+  the engine would have run the same; the other way round, an earlier run read as the current one,
+  cannot happen.
+* ``parts_hash`` says whether two drawings are the same design.
+* ``parse_run`` checks a posted summary, and ``live_run_view`` is the stored run as the page gets it.
+
 Pure rules: no I/O, no clock, no model.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NoReturn, TypeGuard
+from typing import Any, Literal, NamedTuple, NoReturn, TypeGuard
 
 #: Every kind of part, in the order the messages and the readers list them (``PART_KINDS`` in
 #: ``frontend/lib/live/types.ts``).
@@ -583,3 +600,508 @@ def parse_live(raw: object, must_handle_count: int) -> dict[str, Any]:
     }
     _put(scenario, "cache_warmup_s", warmup)
     return scenario
+
+
+# =========================================================================== parts and settings
+
+#: The engine versions the server accepts a run from (``ENGINE_VERSION`` in ``frontend/lib/live``).
+ENGINE_VERSIONS: frozenset[str] = frozenset({"1"})
+
+#: What a part is called when nobody named it (``PART_LABEL`` in ``frontend/lib/live/parts.ts``).
+PART_LABEL: dict[str, str] = {
+    "users": "Users",
+    "outside": "Outside service",
+    "load_balancer": "Load balancer",
+    "rate_limiter": "Rate limiter",
+    "cdn": "CDN",
+    "service": "Service",
+    "cache": "Cache",
+    "database": "Database",
+    "replica": "Read replica",
+    "queue": "Queue",
+    "worker": "Worker",
+}
+
+#: "The key was not stated", as against stated as ``null``: ``clampKnobs`` treats them differently.
+ABSENT: Any = object()
+
+
+@dataclass(frozen=True)
+class KnobSpec:
+    """One setting of a part: ``KnobSpec`` in ``frontend/lib/live/parts.ts``."""
+
+    key: str
+    type: Literal["int", "bool", "size"]
+    default: int | bool | str | None
+    low: int | None = None
+    high: int | None = None
+    #: An int setting that may also be ``null`` (autoscale off).
+    nullable: bool = False
+    #: Another setting this one may not go below: autoscale up to is at least the instances.
+    min_from: str | None = None
+
+
+_INSTANCES = KnobSpec("instances", "int", 2, 1, 50)
+_AUTOSCALE = KnobSpec("autoscale_max", "int", None, 1, 50, nullable=True, min_from="instances")
+_DEDUPE = KnobSpec("dedupe", "bool", False)
+
+#: The settings of each kind of part, in the order they are read (``KNOBS`` in ``parts.ts``: change
+#: them together; ``tests/test_practice_live_run.py`` pins this table and the shared cases check it).
+KNOBS: dict[str, tuple[KnobSpec, ...]] = {
+    "users": (),
+    "outside": (),
+    "load_balancer": (),
+    "rate_limiter": (KnobSpec("limit_per_caller", "int", 20, 1, 1000),),
+    "cdn": (),
+    "service": (
+        _INSTANCES,
+        _AUTOSCALE,
+        KnobSpec("timeout_ms", "int", 2000, 100, 30000),
+        KnobSpec("retries", "int", 0, 0, 5),
+        KnobSpec("shed", "bool", False),
+        _DEDUPE,
+    ),
+    "cache": (KnobSpec("size_gb", "int", 2, 1, 64),),
+    "database": (KnobSpec("size", "size", "M"), KnobSpec("standby", "bool", False)),
+    "replica": (KnobSpec("count", "int", 1, 1, 10),),
+    "queue": (
+        KnobSpec("durable", "bool", True),
+        KnobSpec("max_backlog", "int", 100000, 1000, 10000000),
+    ),
+    "worker": (
+        _INSTANCES,
+        _AUTOSCALE,
+        KnobSpec("retries", "int", 3, 0, 5),
+        _DEDUPE,
+    ),
+}
+
+_SIZES = ("S", "M", "L")
+
+
+class Clamped(NamedTuple):
+    """A part's settings inside their ranges, and whether any that was stated had to change."""
+
+    knobs: dict[str, Any]
+    changed: bool
+
+
+def _read_knob(spec: KnobSpec, stated: object, read: dict[str, Any]) -> tuple[Any, bool]:
+    """One setting from what a drawing holds: ``(value, changed)``. ``readKnob`` in ``parts.ts``."""
+    refused = (spec.default, True)
+    if spec.type == "bool":
+        return (stated, False) if isinstance(stated, bool) else refused
+    if spec.type == "size":
+        return (stated, False) if isinstance(stated, str) and stated in _SIZES else refused
+    if stated is None and spec.nullable:
+        return None, False
+    # Not `_is_number`: a number JSON cannot hold (NaN) is refused and an infinity is clamped.
+    if isinstance(stated, bool) or not isinstance(stated, int | float):
+        return refused
+    if isinstance(stated, float) and math.isnan(stated):
+        return refused
+    low: float = -math.inf if spec.low is None else spec.low
+    if spec.min_from is not None:
+        floor = read.get(spec.min_from)
+        if isinstance(floor, int) and not isinstance(floor, bool) and floor > low:
+            low = floor
+    high: float = math.inf if spec.high is None else spec.high
+    # `floor(x + 0.5)`, not Python's `round` (halves to even). An int is whole already, and adding
+    # 0.5 to one past the float range would raise; an infinity has nothing to round.
+    if isinstance(stated, int) or math.isinf(stated):
+        rounded: float = stated
+    else:
+        rounded = math.floor(stated + 0.5)
+    value = int(min(high, max(low, rounded)))  # a bound, or the rounded number: always finite
+    return value, value != stated
+
+
+def clamp_knobs(kind: str, raw: object = ABSENT) -> Clamped:
+    """A part's settings from whatever a drawing holds, inside their ranges: ``clampKnobs``.
+
+    ``raw`` is ``customData.tr.knobs``, or :data:`ABSENT` when the part states none. A setting that
+    is missing takes its default and is no change. A ``knobs`` that is not an object, or a setting
+    that is not of its type, takes the default and is a change. A count is rounded half up and moved
+    to the nearest bound of its range (an infinity too, and a ``bool`` is no number). Autoscale is
+    ``None`` or at least the instances, which are read before it. A setting the kind does not have
+    is dropped without a change; users and outside services have none.
+    """
+    specs = KNOBS.get(kind, ())
+    if not specs:
+        return Clamped({}, False)
+    stated = raw if isinstance(raw, Mapping) else None
+    changed = raw is not ABSENT and stated is None
+    knobs: dict[str, Any] = {}
+    for spec in specs:
+        value = ABSENT if stated is None else stated.get(spec.key, ABSENT)
+        if value is ABSENT:
+            knobs[spec.key] = spec.default
+            continue
+        knobs[spec.key], was_changed = _read_knob(spec, value, knobs)
+        changed = changed or was_changed
+    return Clamped(knobs, changed)
+
+
+# ====================================================================== reading a drawing
+
+_SHAPES = ("rectangle", "ellipse", "diamond")
+_LABEL_UNITS = 80
+#: What ``/[\u0000-\u001f\u007f-\u009f\s]+/`` matches in JavaScript. Python's ``\s`` differs: it has
+#: no U+FEFF.
+_SPACES = re.compile(r"[\x00-\x1f\x7f-\x9f\xa0  -     　﻿ ]+")
+
+
+@dataclass(frozen=True)
+class LivePart:
+    """A part as the drawing states it, its settings inside their ranges."""
+
+    id: str
+    kind: str
+    label: str
+    knobs: dict[str, Any]
+    #: The outside service an ``outside`` part stands for, as the drawing states it.
+    outside: str | None
+    #: A setting the drawing held had to be changed to fit its range.
+    changed: bool
+
+
+@dataclass(frozen=True)
+class LiveDrawing:
+    """The parts of a drawing, sorted by id, and who calls whom, sorted by caller then called."""
+
+    parts: tuple[LivePart, ...]
+    calls: tuple[tuple[str, str], ...]
+
+
+def _id_of(value: object) -> str | None:
+    return value if isinstance(value, str) and value != "" else None
+
+
+def _bound_to(binding: object) -> str | None:
+    return _id_of(binding.get("elementId")) if isinstance(binding, Mapping) else None
+
+
+def _one_line(value: object) -> str:
+    """One line, at most 80 UTF-16 units, with no surrogate pair cut in half (``oneLine``)."""
+    if not isinstance(value, str):
+        return ""
+    line = _SPACES.sub(" ", value).strip(JS_WHITESPACE)
+    units = line.encode("utf-16-le", "surrogatepass")
+    if len(units) > _LABEL_UNITS * 2:
+        units = units[: _LABEL_UNITS * 2]
+        if 0xD800 <= int.from_bytes(units[-2:], "little") <= 0xDBFF:
+            units = units[:-2]
+        line = units.decode("utf-16-le", "surrogatepass").strip(JS_WHITESPACE)
+    return line
+
+
+def _outside_label(scenario: Mapping[str, Any] | None, outside_id: str) -> str | None:
+    listed = scenario.get("outside") if scenario is not None else None
+    if not isinstance(listed, list):
+        return None
+    for item in listed:
+        if isinstance(item, Mapping) and item.get("id") == outside_id:
+            label = item.get("label")
+            return label if isinstance(label, str) else None
+    return None
+
+
+def read_parts(
+    elements: Sequence[object], scenario: Mapping[str, Any] | None = None
+) -> LiveDrawing:
+    """The parts and calls of a drawing, read as ``readDesign`` reads them.
+
+    A part is a live rectangle, ellipse or diamond whose ``customData.tr.kind`` is a part kind.
+    Its label is the text bound to it (the smallest, by UTF-16 code unit, when there are several),
+    flattened to one line of at most 80 units, else the name of its kind (an outside service named
+    for ``scenario``'s label when it has one). A call is an arrow bound at both ends to parts.
+    Junk is skipped: the elements come from the browser, and nothing here raises. The first element
+    with a given id counts. Nothing is changed.
+    """
+    live = [e for e in elements if isinstance(e, Mapping) and e.get("isDeleted") is not True]
+    labels: dict[str, str] = {}
+    candidates: list[tuple[str, str, Mapping[Any, Any]]] = []
+    arrows: list[Mapping[Any, Any]] = []
+    seen: set[str] = set()
+    for element in live:
+        element_type = element.get("type")
+        if element_type == "text":
+            container = _id_of(element.get("containerId"))
+            text = _one_line(element.get("text")) or _one_line(element.get("originalText"))
+            if container is None or text == "":
+                continue
+            known = labels.get(container)
+            if known is None or _utf16_order(text) < _utf16_order(known):
+                labels[container] = text
+        elif element_type == "arrow":
+            arrows.append(element)
+        elif isinstance(element_type, str) and element_type in _SHAPES:
+            element_id = _id_of(element.get("id"))
+            data = element.get("customData")
+            tr = data.get("tr") if isinstance(data, Mapping) else None
+            kind = tr.get("kind") if isinstance(tr, Mapping) else None
+            if element_id is None or element_id in seen or not isinstance(tr, Mapping):
+                continue
+            if not isinstance(kind, str) or kind not in LIVE_PART_KINDS:
+                continue
+            seen.add(element_id)
+            candidates.append((element_id, kind, tr))
+    candidates.sort(key=lambda candidate: _utf16_order(candidate[0]))
+
+    parts: list[LivePart] = []
+    for element_id, kind, tr in candidates:
+        label = labels.get(element_id)
+        outside: str | None = None
+        if kind == "outside":
+            stated = tr.get("outside")
+            outside = stated if isinstance(stated, str) else None
+            if label is None and outside is not None:
+                label = _outside_label(scenario, outside)
+        clamped = clamp_knobs(kind, tr.get("knobs", ABSENT))
+        parts.append(
+            LivePart(
+                id=element_id,
+                kind=kind,
+                label=PART_LABEL[kind] if label is None else label,
+                knobs=clamped.knobs,
+                outside=outside,
+                changed=clamped.changed,
+            )
+        )
+
+    joined = {part.id for part in parts}
+    calls: set[tuple[str, str]] = set()
+    for arrow in arrows:
+        start = _bound_to(arrow.get("startBinding"))
+        end = _bound_to(arrow.get("endBinding"))
+        if start is not None and end is not None and start in joined and end in joined:
+            calls.add((start, end))
+    ordered = sorted(calls, key=lambda call: (_utf16_order(call[0]), _utf16_order(call[1])))
+    return LiveDrawing(parts=tuple(parts), calls=tuple(ordered))
+
+
+def parts_hash(elements: Sequence[object]) -> str:
+    """A SHA-256 over the design a drawing states: each part's id, kind, settings as clamped and
+    outside service, and who calls whom. Labels, order, notes, deleted and other shapes are left
+    out, so two drawings with the same hash run the same."""
+    drawing = read_parts(elements)
+    payload = {
+        "v": 1,
+        "parts": [[p.id, p.kind, p.knobs, p.outside] for p in drawing.parts],
+        "calls": [list(call) for call in drawing.calls],
+    }
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+# ================================================================================= a run
+
+#: Whole rupees a month: ten million is far past anything a drawing can cost (50 services, 10
+#: replicas, a 64 GB cache and a large database come to about a lakh).
+MAX_COST_INR = 10_000_000
+#: The most a check's worst value or total may be. No run reaches it: a million requests a second for
+#: a day is under 10^11, and the units are milliseconds, seconds, rupees and counts of requests.
+MAX_NUMBER = 10**12
+LAST_SECOND = 86_399
+GIVE_WAY_REASONS: tuple[str, ...] = ("saturated", "down", "outside_down", "retry_storm")
+
+
+class LiveRunError(ValueError):
+    """A posted run the server cannot store. The message is a sentence for the person."""
+
+
+_UNREADABLE = "That run could not be read. Run the day again."
+_ENGINE = (
+    "That run came from an engine version this server does not know. Reload the page and run again."
+)
+_SCENARIO = "That run is of another version of this problem's day. Reload the page and run again."
+_CHECKS = "That run does not have this problem's checks. Reload the page and run again."
+_COST = f"The cost must be a whole number of rupees, 0 to {MAX_COST_INR:,}."
+_GIVE_WAY = "The first to give way could not be read."
+_GIVE_WAY_REASON = "The first to give way has a reason this server does not know."
+_GIVE_WAY_AT = (
+    f"The first to give way must happen at a whole second of the day, 0 to {LAST_SECOND}."
+)
+_GIVE_WAY_PART = (
+    "The part that gave way is not in your saved drawing. Save the drawing and run again."
+)
+
+
+def _refuse(sentence: str) -> NoReturn:
+    raise LiveRunError(sentence)
+
+
+def _second(value: object) -> int | None:
+    """A whole second of the IST day, 0 to 86,399, or ``None``."""
+    if _is_whole(value) and 0 <= value <= LAST_SECOND:
+        return int(value)
+    return None
+
+
+def _from_zero(value: object) -> float | None:
+    """A finite number from 0 to ``MAX_NUMBER``, or ``None``. An int too big for a float is not
+    finite."""
+    if not _is_number(value):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number) or number < 0 or number > MAX_NUMBER:
+        return None
+    return 0.0 if number == 0 else number
+
+
+def _count_up_to(value: object, high: int) -> int | None:
+    """A whole number from 0 to ``high``, or ``None``."""
+    if _is_whole(value) and 0 <= value <= high:
+        return int(value)
+    return None
+
+
+def _read_result(check_id: str, raw: Mapping[Any, Any]) -> dict[str, Any]:
+    held = raw.get("held")
+    if not isinstance(held, bool):
+        _refuse(f"The result for '{check_id}' must say whether it held, true or false.")
+    times: dict[str, int | None] = {}
+    for key, name in (("worst_at", "worst time"), ("from", "start"), ("to", "end")):
+        stated = raw.get(key)
+        times[key] = None if stated is None else _second(stated)
+        if stated is not None and times[key] is None:
+            _refuse(
+                f"The {name} of '{check_id}' must be a whole second of the day, 0 to {LAST_SECOND}."
+            )
+    worst_value = _from_zero(raw.get("worst_value"))
+    if worst_value is None:
+        _refuse(f"The worst value of '{check_id}' must be a number from 0 to {MAX_NUMBER:,}.")
+    start, end = times["from"], times["to"]
+    if start is not None and end is not None and start > end:
+        _refuse(f"The result for '{check_id}' starts after it ends.")
+    of: int | None = None
+    if raw.get("of") is not None:
+        of = _count_up_to(raw.get("of"), MAX_NUMBER)
+        if of is None:
+            _refuse(
+                f"The total behind '{check_id}' must be a whole number from 0 to {MAX_NUMBER:,}."
+            )
+        if of < worst_value:
+            _refuse(f"The total behind '{check_id}' is smaller than its worst value.")
+    return {
+        "id": check_id,
+        "held": held,
+        "worst_at": times["worst_at"],
+        "worst_value": worst_value,
+        "from": start,
+        "to": end,
+        "of": of,
+    }
+
+
+def parse_run(
+    body: object, scenario: Mapping[str, Any], elements: Sequence[object]
+) -> dict[str, Any]:
+    """A posted run summary, checked and rebuilt from the fields it states, or ``ValueError`` (a
+    :class:`LiveRunError`) with a sentence for the person.
+
+    The engine and scenario versions must be the ones the server serves, the check ids exactly the
+    scenario's (the result comes back in the scenario's order), every number finite, whole where it
+    counts something and inside its range, and the part that gave way a part in ``elements``, the
+    stored drawing. Its label is read from there; a label in the request is never read.
+    """
+    if not isinstance(body, Mapping):
+        _refuse(_UNREADABLE)
+    engine = body.get("engine_version")
+    if not isinstance(engine, str) or engine not in ENGINE_VERSIONS:
+        _refuse(_ENGINE)
+    version = body.get("scenario_version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        _refuse(_SCENARIO)
+    if version != scenario.get("version"):
+        _refuse(_SCENARIO)
+
+    wanted = [check["id"] for check in scenario.get("checks", [])]
+    stated = body.get("checks")
+    if not isinstance(stated, list):
+        _refuse(_CHECKS)
+    by_id: dict[str, Mapping[Any, Any]] = {}
+    for item in stated:
+        if not isinstance(item, Mapping) or not isinstance(item.get("id"), str):
+            _refuse(_CHECKS)
+        by_id[item["id"]] = item
+    if len(stated) != len(wanted) or set(by_id) != set(wanted):
+        _refuse(_CHECKS)
+    checks = [_read_result(check_id, by_id[check_id]) for check_id in wanted]
+
+    cost = _count_up_to(body.get("cost_inr"), MAX_COST_INR)
+    if cost is None:
+        _refuse(_COST)
+
+    give_way: dict[str, Any] | None = None
+    raw = body.get("first_to_give_way")
+    if raw is not None:
+        if not isinstance(raw, Mapping):
+            _refuse(_GIVE_WAY)
+        reason = raw.get("reason")
+        if not isinstance(reason, str) or reason not in GIVE_WAY_REASONS:
+            _refuse(_GIVE_WAY_REASON)
+        at = _second(raw.get("at"))
+        if at is None:
+            _refuse(_GIVE_WAY_AT)
+        element_id = raw.get("element_id")
+        part = next((p for p in read_parts(elements, scenario).parts if p.id == element_id), None)
+        if part is None:
+            _refuse(_GIVE_WAY_PART)
+        give_way = {"element_id": part.id, "label": part.label, "reason": reason, "at": at}
+
+    return {
+        "engine_version": engine,
+        "scenario_version": version,
+        "checks": checks,
+        "cost_inr": cost,
+        "first_to_give_way": give_way,
+    }
+
+
+def run_view(
+    stored: Mapping[str, Any], scenario: Mapping[str, Any], elements: Sequence[object]
+) -> dict[str, Any]:
+    """A stored run as the page gets it: the verdicts counted, the budget the scenario names, and
+    whether it is ``current``.
+
+    ``current`` says the run is of the drawing as it is stored now (its parts hash is the stored
+    drawing's), of the scenario version the problem has now, by an engine version the server still
+    accepts. Anything else, the drawing changed in another tab included, is an earlier run.
+    """
+    checks = [dict(check) for check in stored["checks"]]
+    budget = next(
+        (c.get("inr") for c in scenario.get("checks", []) if c.get("kind") == "budget"), None
+    )
+    engine = stored.get("engine_version")
+    current = (
+        stored.get("parts_hash") == parts_hash(elements)
+        and stored.get("scenario_version") == scenario.get("version")
+        and isinstance(engine, str)
+        and engine in ENGINE_VERSIONS
+    )
+    give_way = stored.get("first_to_give_way")
+    return {
+        "at": stored["at"],
+        "runs": stored["runs"],
+        "held": sum(1 for check in checks if check["held"]),
+        "total": len(checks),
+        "checks": checks,
+        "cost_inr": stored["cost_inr"],
+        "budget_inr": budget,
+        "first_to_give_way": dict(give_way) if give_way else None,
+        "current": current,
+    }
+
+
+def live_run_view(
+    stored: object, scenario: Mapping[str, Any] | None, elements: Sequence[object]
+) -> dict[str, Any] | None:
+    """What a page read shows of ``stored``, whatever the answer row holds: :func:`run_view`, or
+    ``None`` when there is no run or the problem has no scenario (it was taken out since)."""
+    if not isinstance(stored, Mapping) or scenario is None:
+        return None
+    return run_view(stored, scenario, elements)

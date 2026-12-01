@@ -51,7 +51,7 @@ from services.practice import daily, design
 from services.practice.errors import PracticeConflict, PracticeInvalid, PracticeNotFound
 from services.practice.judge import JUDGING_KEY
 from storage.database import AsyncSessionLocal
-from storage.models import PracticeDay, PracticeDesignAnswer
+from storage.models import PracticeDesignAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -142,16 +142,7 @@ async def _open_and_mark_done(user_id: str, slug: str, moment: datetime) -> _Ope
             raise PracticeInvalid(missing or _NOT_FOUND)
         system, prompt = build_feedback_prompt(problem, reading, reasoning)
         opened = _Open(state.user, day, answer.id, system, prompt, input_sha256(prompt))
-        await session.execute(
-            update(PracticeDay)
-            .where(
-                PracticeDay.user_id == state.user,
-                PracticeDay.day == day,
-                PracticeDay.done_at.is_(None),
-            )
-            .values(done_at=moment)
-            .execution_options(synchronize_session=False)
-        )
+        await design.mark_done(session, state.user, day, moment)
         await session.commit()
     return opened
 
