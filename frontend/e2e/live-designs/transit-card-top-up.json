@@ -1,0 +1,36 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "payments-api", "kind": "service", "label": "Payments API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": true } },
+      { "id": "ledger-db", "kind": "database", "label": "Ledger DB", "knobs": { "size": "S", "standby": false } },
+      { "id": "topup-queue", "kind": "queue", "label": "Top-up queue", "knobs": { "durable": true, "max_backlog": 100000 } },
+      { "id": "payment-worker", "kind": "worker", "label": "Payment worker", "knobs": { "instances": 3, "autoscale_max": 8, "retries": 3, "dedupe": true } },
+      { "id": "kaveripay", "kind": "outside", "label": "Kaveripay", "knobs": {}, "outside": "kaveripay" }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "payments-api"],
+      ["payments-api", "ledger-db"],
+      ["payments-api", "topup-queue"],
+      ["topup-queue", "payment-worker"],
+      ["payment-worker", "ledger-db"],
+      ["payment-worker", "kaveripay"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "payments-api", "kind": "service", "label": "Payments API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "ledger-db", "kind": "database", "label": "Ledger DB", "knobs": { "size": "M", "standby": false } },
+      { "id": "kaveripay", "kind": "outside", "label": "Kaveripay", "knobs": {}, "outside": "kaveripay" }
+    ],
+    "calls": [
+      ["users", "payments-api"],
+      ["payments-api", "ledger-db"],
+      ["payments-api", "kaveripay"]
+    ]
+  },
+  "naive_breaks": ["once", "kept", "credited", "pay-fast"]
+}

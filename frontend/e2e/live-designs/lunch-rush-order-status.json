@@ -1,0 +1,38 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "orders-api", "kind": "service", "label": "Orders API", "knobs": { "instances": 2, "autoscale_max": 8, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": true } },
+      { "id": "status-cache", "kind": "cache", "label": "Status cache", "knobs": { "size_gb": 1 } },
+      { "id": "orders-db", "kind": "database", "label": "Orders DB", "knobs": { "size": "M", "standby": false } },
+      { "id": "updates-queue", "kind": "queue", "label": "Updates queue", "knobs": { "durable": true, "max_backlog": 100000 } },
+      { "id": "status-worker", "kind": "worker", "label": "Status worker", "knobs": { "instances": 5, "autoscale_max": 10, "retries": 3, "dedupe": false } },
+      { "id": "pingly", "kind": "outside", "label": "Pingly", "knobs": {}, "outside": "pingly" }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "orders-api"],
+      ["orders-api", "status-cache"],
+      ["status-cache", "orders-db"],
+      ["orders-api", "updates-queue"],
+      ["updates-queue", "status-worker"],
+      ["status-worker", "orders-db"],
+      ["status-worker", "pingly"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "orders-api", "kind": "service", "label": "Orders API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "orders-db", "kind": "database", "label": "Orders DB", "knobs": { "size": "M", "standby": false } },
+      { "id": "pingly", "kind": "outside", "label": "Pingly", "knobs": {}, "outside": "pingly" }
+    ],
+    "calls": [
+      ["users", "orders-api"],
+      ["orders-api", "orders-db"],
+      ["orders-api", "pingly"]
+    ]
+  },
+  "naive_breaks": ["once", "new-status", "taps-fast", "status-fast"]
+}

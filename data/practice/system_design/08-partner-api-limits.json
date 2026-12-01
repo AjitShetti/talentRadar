@@ -27,5 +27,41 @@
     "The response a partner gets, with its headers.",
     "What the limiter does when its own store is unavailable.",
     "What you would offer partners so that they need to poll less."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 7788,
+    "window": ["09:00", "13:00"],
+    "users": { "timeout_ms": 5000, "retries": 2, "retry_after_ms": 500 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "track", "label": "Partners look up their shipments", "op": "read", "callers": 400,
+        "rate": [["09:00", 120], ["10:30", 220], ["13:00", 180]], "noise": 0.1,
+        "hit_by_gb": [[1, 0.5], [2, 0.8], [4, 0.92]]
+      },
+      {
+        "id": "book", "label": "Partners book a shipment", "op": "write", "callers": 400, "must_store": true,
+        "rate": [["09:00", 15], ["11:00", 40], ["13:00", 25]], "noise": 0.1
+      },
+      {
+        "id": "sale", "label": "A paying partner books for its sale", "op": "write", "callers": 2, "must_store": true,
+        "rate": [["09:00", 2]], "noise": 0.05
+      },
+      {
+        "id": "loop", "label": "One partner's polling loop", "op": "read", "callers": 3, "abuse": true,
+        "rate": [["09:00", 2400]], "noise": 0.05
+      }
+    ],
+    "events": [
+      { "id": "sale-starts", "at": "10:00", "kind": "spike", "flow": "sale", "factor": 40, "for_s": 600, "label": "A big sale starts" },
+      { "id": "polling-loop", "at": "11:20", "kind": "abuse", "flow": "loop", "for_s": 1800, "label": "One partner's script starts polling in a loop" }
+    ],
+    "checks": [
+      { "id": "sale-ok", "kind": "errors", "flow": "sale", "during": "sale-starts", "max_share": 0.01, "label": "A paying partner's sale-day burst is accepted", "must_handle": 2 },
+      { "id": "book-ok", "kind": "errors", "flow": "book", "during": "polling-loop", "max_share": 0.01, "label": "Shipments are still booked while one partner polls in a loop", "must_handle": 3 },
+      { "id": "track-ok", "kind": "errors", "flow": "track", "during": "polling-loop", "max_share": 0.01, "label": "Other partners can still look up shipments while one partner polls in a loop" },
+      { "id": "cost", "kind": "budget", "inr": 30000, "label": "Runs for ₹30,000 a month or less" }
+    ]
+  }
 }

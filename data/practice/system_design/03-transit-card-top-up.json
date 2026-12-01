@@ -27,5 +27,33 @@
     "What happens when the provider's message never arrives.",
     "How the balance reaches an offline gate.",
     "How the daily match with the provider's report works, and what it does with a difference."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 5311,
+    "window": ["07:00", "11:00"],
+    "users": { "timeout_ms": 8000, "retries": 2, "retry_after_ms": 3000 },
+    "outside": [
+      { "id": "kaveripay", "label": "Kaveripay", "takes": ["writes"], "capacity": 120, "latency_ms": 400 }
+    ],
+    "flows": [
+      {
+        "id": "topup", "label": "Riders pay for a top-up", "op": "write", "must_store": true,
+        "effect": "money", "repeat_share": 0.04,
+        "rate": [["07:00", 4], ["08:00", 14], ["08:30", 26], ["09:30", 24], ["10:15", 10], ["11:00", 6]],
+        "noise": 0.1
+      }
+    ],
+    "events": [
+      { "id": "gateway-slow", "at": "08:25", "kind": "slow", "target": "outside", "outside": "kaveripay", "factor": 6, "for_s": 900, "label": "Kaveripay starts timing out" },
+      { "id": "gateway-down", "at": "09:05", "kind": "outside_down", "outside": "kaveripay", "for_s": 600, "label": "Kaveripay goes down" }
+    ],
+    "checks": [
+      { "id": "once", "kind": "duplicates", "flow": "topup", "label": "A rider who presses Pay twice is charged once", "must_handle": 0 },
+      { "id": "kept", "kind": "stored", "flow": "topup", "during": "gateway-down", "max_share": 0.01, "label": "No top-up is lost or turned away while Kaveripay is down", "must_handle": 1 },
+      { "id": "credited", "kind": "delay", "flow": "topup", "within_s": 900, "label": "Every paid top-up is credited within 15 minutes", "must_handle": 1 },
+      { "id": "pay-fast", "kind": "latency", "flow": "topup", "p99_ms": 2000, "label": "Pay answers within 2 s, whatever Kaveripay is doing" },
+      { "id": "cost", "kind": "budget", "inr": 30000, "label": "Runs for ₹30,000 a month or less" }
+    ]
+  }
 }
