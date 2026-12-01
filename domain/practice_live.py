@@ -51,6 +51,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, NoReturn, TypeGuard
 
+from domain.practice_judge import clean_line
+
 #: Every kind of part, in the order the messages and the readers list them (``PART_KINDS`` in
 #: ``frontend/lib/live/types.ts``).
 _PART_KIND_ORDER: tuple[str, ...] = (
@@ -1105,3 +1107,271 @@ def live_run_view(
     if not isinstance(stored, Mapping) or scenario is None:
         return None
     return run_view(stored, scenario, elements)
+
+
+# ======================================================================= what the model is told
+#
+# Feedback (``domain/practice_design_feedback.py``) reads a drawing as text and, when the person has
+# run the day, the lines of that run. Both come from a drawing and a run anyone can edit, so every
+# value is read, never trusted: a setting is clamped (``clamp_knobs``), a number is checked before
+# it is printed, and a label is flattened, bounded and stripped of fence material.
+
+#: One line for each of at most this many checks, one for the part that gave way and one for the
+#: cost. The prompt holds what it is given to the same numbers (``RUN_LINE_CHARS`` a line), so the
+#: run can never take more than a fixed share of the token cap.
+MAX_CHECK_LINES = 12
+MAX_RUN_LINES = MAX_CHECK_LINES + 2
+RUN_LINE_CHARS = 240
+_CHECK_LABEL_CHARS = 120
+_PART_LABEL_CHARS = 80
+#: A budget check's own limit in ``parse_live``.
+_MAX_BUDGET_INR = 100_000_000
+#: A share is a fraction from 0 to 1, give or take what float arithmetic leaves.
+_SHARE_SLACK = 1e-9
+
+#: A setting's words, where it is not a switch and not a count. ``{}`` is the value.
+_KNOB_TEXT: dict[str, str] = {
+    "limit_per_caller": "limit {} per caller",
+    "autoscale_max": "autoscale to {}",
+    "timeout_ms": "timeout {} ms",
+    "retries": "retries {}",
+    "size_gb": "{} GB",
+    "size": "size {}",
+    "max_backlog": "max backlog {}",
+}
+#: Settings that say how many of a part there are: written after the part's name, as in ``×3``.
+_MULTIPLIERS = frozenset({"instances", "count"})
+
+_GIVE_WAY_WORDS: dict[str, str] = {
+    "saturated": "saturated",
+    "down": "down",
+    "outside_down": "outside service down",
+    "retry_storm": "retry storm",
+}
+
+
+def _kind_word(kind: str) -> str:
+    """The name of a kind of part inside a sentence: ``read replica``, but ``CDN``."""
+    label = PART_LABEL[kind]
+    return label if label.isupper() else label[0].lower() + label[1:]
+
+
+def part_note(element: Mapping[str, Any]) -> str | None:
+    """What a part is and how it is set, for the model, or ``None`` for an element that is no part.
+
+    ``database, size M, standby on`` and ``service ×3, autoscale to 8, timeout 2000 ms, retries 2,
+    dedupe on``. The settings are those of ``clamp_knobs``, so a value edited into the saved
+    drawing is read as the page reads it, an unknown key is ignored, and no text of the drawing's
+    own can reach the note: it is built from the kind (one of ours), numbers and a size. A count or
+    a size is always said; a switch only when it is on, except one that is normally on (``durable``),
+    which is said either way; autoscale only when there is a limit. A kind with nothing to set is
+    named alone (``users``).
+    """
+    if not isinstance(element, Mapping) or element.get("type") not in _SHAPES:
+        return None
+    data = element.get("customData")
+    tr = data.get("tr") if isinstance(data, Mapping) else None
+    kind = tr.get("kind") if isinstance(tr, Mapping) else None
+    if not isinstance(kind, str) or kind not in LIVE_PART_KINDS or not isinstance(tr, Mapping):
+        return None
+    knobs = clamp_knobs(kind, tr.get("knobs", ABSENT)).knobs
+    head = _kind_word(kind)
+    said: list[str] = []
+    for spec in KNOBS.get(kind, ()):
+        value = knobs[spec.key]
+        if spec.key in _MULTIPLIERS:
+            head += f" ×{value}"
+        elif spec.type == "bool":
+            if value or spec.default is True:
+                said.append(f"{spec.key} {'on' if value else 'off'}")
+        elif value is not None:
+            template = _KNOB_TEXT.get(spec.key, f"{spec.key.replace('_', ' ')} {{}}")
+            said.append(template.format(value))
+    return ", ".join([head, *said])
+
+
+def _in_number(value: float) -> str:
+    """A whole number grouped as en-IN (12,34,567), rounded half up: ``inNumber`` in
+    ``frontend/lib/live/checks.ts``. ``value`` is finite and not negative."""
+    digits = str(math.floor(value + 0.5))
+    if len(digits) <= 3:
+        return digits
+    head = re.sub(r"\B(?=(\d{2})+$)", ",", digits[:-3])
+    return f"{head},{digits[-3:]}"
+
+
+def _percent(share: float) -> str:
+    """A share as ``percent`` in ``checks.ts`` writes it: whole from 10%, a decimal from 1%, two from
+    0.01%, ``under 0.01%`` below that."""
+    x = share * 100
+    if x >= 10:
+        return f"{math.floor(x + 0.5)}%"
+    if x >= 1:
+        return f"{math.floor(x * 10 + 0.5) / 10:g}%"
+    if x >= 0.01:
+        return f"{math.floor(x * 100 + 0.5) / 100:g}%"
+    return "under 0.01%" if x > 0 else "0%"
+
+
+def _clock_text(seconds: int) -> str:
+    """``12:54`` for a second of the IST day (``clockOf``)."""
+    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}"
+
+
+def _share(value: object) -> float | None:
+    """A fraction of 0 to 1, or ``None``."""
+    number = _from_zero(value)
+    if number is None or number > 1 + _SHARE_SLACK:
+        return None
+    return min(number, 1.0)
+
+
+def _worst_text(kind: str, value: float, of: int | None) -> str | None:
+    """What the worst of a check was, in the unit of its kind: ``worst 319 s``. ``None`` for a kind
+    with no such figure (the budget's is the cost line) and for one that cannot be said."""
+    if kind in ("latency", "delay") and value == 0:
+        return "no request was answered"  # a second with nobody answered has no p99 of its own
+    if kind == "latency":
+        return f"worst {_in_number(value)} ms"
+    if kind == "delay":
+        return f"worst {_in_number(value)} s"
+    if kind in ("errors", "fresh"):
+        share = _share(value)
+        if share is None:
+            return None
+        what = "of requests failed" if kind == "errors" else "of reads stale"
+        return f"worst {_percent(share)} {what}"
+    if kind in ("stored", "duplicates"):
+        count = _in_number(value)
+        total = f" of {_in_number(of)}" if of is not None and of >= value else ""
+        what = "writes lost" if kind == "stored" else "repeats applied twice"
+        return f"worst {count}{total} {what}"
+    return None
+
+
+def _check_line(label: str, kind: str, held: bool, outcome: Mapping[Any, Any]) -> str:
+    """``Live day: <label>: held.`` or ``: broke, worst 319 s at 12:54.`` or, when the check has no
+    worst moment or none that can be believed, ``: broke.``"""
+    if held:
+        return f"Live day: {label}: held."
+    at = _second(outcome.get("worst_at"))
+    value = _from_zero(outcome.get("worst_value"))
+    worst: str | None = None
+    if at is not None and value is not None:
+        total = _count_up_to(outcome.get("of"), MAX_NUMBER)
+        said = _worst_text(kind, value, total)
+        worst = None if said is None else f"{said} at {_clock_text(at)}"
+    return f"Live day: {label}: broke{'' if worst is None else f', {worst}'}."
+
+
+def _check_lines(results: object, checks: object) -> list[str]:
+    """One line for each check of the scenario that the run has an outcome for, in the scenario's
+    order. Past ``MAX_CHECK_LINES`` the checks that broke are kept before those that held."""
+    if not isinstance(results, list) or not isinstance(checks, list):
+        return []
+    outcomes: dict[str, Mapping[Any, Any]] = {}
+    for item in results:
+        if isinstance(item, Mapping) and isinstance(item.get("id"), str):
+            outcomes.setdefault(item["id"], item)
+    rows: list[tuple[bool, int, str]] = []
+    for index, check in enumerate(checks):
+        if not isinstance(check, Mapping) or not isinstance(check.get("id"), str):
+            continue
+        outcome = outcomes.get(check["id"])
+        label = clean_line(check.get("label"), _CHECK_LABEL_CHARS)
+        held = outcome.get("held") if outcome is not None else None
+        if outcome is None or not label or not isinstance(held, bool):
+            continue
+        kind = check.get("kind")
+        rows.append(
+            (held, index, _check_line(label, kind if isinstance(kind, str) else "", held, outcome))
+        )
+    kept = sorted(rows, key=lambda row: (row[0], row[1]))[:MAX_CHECK_LINES]
+    return [line for _, _, line in sorted(kept, key=lambda row: row[1])]
+
+
+def _part_label(way: Mapping[Any, Any], part_labels: Mapping[str, str] | None) -> str:
+    """The name of the part that gave way: as the drawing names it now when ``part_labels`` knows it,
+    else as the run stored it."""
+    element_id = way.get("element_id")
+    now = part_labels.get(element_id) if part_labels and isinstance(element_id, str) else None
+    for candidate in (now, way.get("label")):
+        label = clean_line(candidate, _PART_LABEL_CHARS) if isinstance(candidate, str) else ""
+        if label:
+            return label
+    return ""
+
+
+def _give_way_line(way: object, part_labels: Mapping[str, str] | None) -> str | None:
+    if way is None:
+        return "First to give way: none."
+    if not isinstance(way, Mapping):
+        return None
+    label = _part_label(way, part_labels)
+    at = _second(way.get("at"))
+    if not label or at is None:
+        return None
+    reason = way.get("reason")
+    said = _GIVE_WAY_WORDS.get(reason) if isinstance(reason, str) else None
+    return f"First to give way: {label} at {_clock_text(at)}{'' if said is None else f', {said}'}."
+
+
+def _cost_line(cost: object, budget: object) -> str | None:
+    spent = _from_zero(cost)
+    if spent is None or spent > MAX_COST_INR:
+        return None
+    limit = _from_zero(budget)
+    of = f" of ₹{_in_number(limit)}" if limit is not None and 1 <= limit <= _MAX_BUDGET_INR else ""
+    return f"Cost ₹{_in_number(spent)} a month{of}."
+
+
+def run_lines(
+    live_run: Mapping[str, Any],
+    scenario: Mapping[str, Any],
+    part_labels: Mapping[str, str] | None = None,
+) -> list[str]:
+    """What a run measured, as lines for the model:
+
+    ``Live day: Customers see a new status within 5 s: broke, worst 319 s at 12:54.`` for each check
+    (``held.`` for one that held), ``First to give way: Status worker at 12:24, saturated.`` (or
+    ``none.``) and ``Cost ₹31,650 a month of ₹45,000.``
+
+    ``live_run`` is the run as the page gets it (``run_view``): it is read only when its ``current``
+    is ``True``, so a run of an earlier drawing, or one that does not say, adds nothing. The checks
+    are named by ``scenario``; a check the run has no outcome for gets no line. ``part_labels`` maps a
+    part's element id to the name the drawing gives it now, which is used for the part that gave way
+    when it has one, since a rename does not make a run an earlier one. A time is a second of the IST
+    day, the worst of a delay is in seconds, and a number is written only when it is one: a value that
+    is missing, not finite or out of its range leaves its figure or its line out, and nothing here
+    raises.
+    """
+    if not isinstance(live_run, Mapping) or live_run.get("current") is not True:
+        return []
+    if not isinstance(scenario, Mapping):
+        return []
+    lines = _check_lines(live_run.get("checks"), scenario.get("checks"))
+    if "first_to_give_way" in live_run:
+        way = _give_way_line(live_run["first_to_give_way"], part_labels)
+        if way is not None:
+            lines.append(way)
+    cost = _cost_line(live_run.get("cost_inr"), live_run.get("budget_inr"))
+    if cost is not None:
+        lines.append(cost)
+    return lines
+
+
+def current_run_lines(
+    stored: object, scenario: Mapping[str, Any] | None, elements: Sequence[object]
+) -> list[str]:
+    """The lines of the run stored on an answer when it is the current run of ``elements``, the
+    saved drawing, and else none. A row that cannot be read as a run adds nothing."""
+    if scenario is None:
+        return []
+    try:
+        view = live_run_view(stored, scenario, elements)
+        if view is None:
+            return []
+        labels = {part.id: part.label for part in read_parts(elements, scenario).parts}
+        return run_lines(view, scenario, labels)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return []

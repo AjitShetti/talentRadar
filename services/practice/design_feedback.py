@@ -10,7 +10,9 @@ on a person's request.
   the page gets ``feedback_problem`` (``busy`` or ``limit``) and offers to try again. There is no
   background retry.
 * **The same input is not read twice.** A stored result with the same input hash, model and prompt
-  version is returned with no call and no budget.
+  version is returned with no call and no budget. The hash covers the lines of the person's Live day
+  run when it is current (``current_run_lines``), so feedback on a changed run is read again, and a
+  run of an earlier drawing leaves the input as it would be with none.
 * **The contest judge comes first.** Feedback uses the judge's model, and a rate-limited judge backs
   off for hours, so while the judge holds ``JUDGING_KEY`` feedback is ``busy``, and everyone together
   gets ``design_feedback_per_minute`` calls a minute. That claim comes first, so ``busy`` costs the
@@ -43,6 +45,7 @@ from domain.practice_design_feedback import (
     parse_feedback,
 )
 from domain.practice_judge import input_sha256
+from domain.practice_live import current_run_lines
 from domain.practice_schedule import ist_day
 from services import llm_budget
 from services.cache_backend import CacheBackend
@@ -140,7 +143,10 @@ async def _open_and_mark_done(user_id: str, slug: str, moment: datetime) -> _Ope
         missing = _missing(reading.labelled_shapes, reasoning)
         if missing is not None or answer is None:
             raise PracticeInvalid(missing or _NOT_FOUND)
-        system, prompt = build_feedback_prompt(problem, reading, reasoning)
+        # The lines of the person's run, when it is a run of this drawing: they sit in the prompt, so
+        # a changed run is a changed input. A run of an earlier drawing adds nothing at all.
+        live_lines = current_run_lines(answer.live_run, problem.live, answer.scene or [])
+        system, prompt = build_feedback_prompt(problem, reading, reasoning, live_lines)
         opened = _Open(state.user, day, answer.id, system, prompt, input_sha256(prompt))
         await design.mark_done(session, state.user, day, moment)
         await session.commit()

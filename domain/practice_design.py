@@ -18,6 +18,7 @@ from datetime import date
 from typing import Any
 
 from domain.practice_judge import flat_line
+from domain.practice_live import part_note
 from domain.practice_pick import (
     NEGLECT_AFTER_DAYS,
     NEGLECT_FACTOR,
@@ -255,12 +256,21 @@ def _kind(element: Mapping[Any, Any]) -> str | None:
     return kind if isinstance(kind, str) else None
 
 
+def _shape_line(label: str, note: str | None) -> str:
+    return label if note is None else f"{label} [{note}]"
+
+
 def describe_scene(elements: Sequence[object]) -> SceneReading:
     """A drawing as text, for the model: its shapes, its arrows and its notes.
 
     Pure, and sorted, so the order of the elements cannot change the text or its hash. Junk is
     skipped: the elements come from the browser. An arrow not bound to a shape at both ends, a
     line and a freehand stroke are counted in ``unread``; the model never sees them.
+
+    A shape the page made from a part of the Live day (``customData.tr.kind``) is written with what
+    it is and how it is set: ``Orders DB [database, size M, standby on]`` (``part_note``, which reads
+    the settings as the page does, so a value edited into the saved drawing is clamped and an unknown
+    kind or key is ignored). The arrows name their ends by the label alone.
     """
     live = [
         element
@@ -289,6 +299,14 @@ def describe_scene(elements: Sequence[object]) -> SceneReading:
         else:
             notes.append(text)
 
+    part_notes: dict[str, str] = {}
+    for element in live:
+        element_id = element.get("id")
+        if _kind(element) in _SHAPE_TYPES and isinstance(element_id, str):
+            note = part_note(element)
+            if note is not None:
+                part_notes.setdefault(element_id, note)
+
     arrow_lines: list[str] = []
     unread = sum(1 for element in live if _kind(element) in _UNREAD_TYPES)
     for arrow in arrows:
@@ -304,7 +322,10 @@ def describe_scene(elements: Sequence[object]) -> SceneReading:
         to_shape = labels.get(end, _UNLABELLED)
         arrow_lines.append(f"{from_shape} {link} {to_shape}")
 
-    shape_lines = [labels.get(shape_id, _UNLABELLED) for shape_id in shape_ids]
+    shape_lines = [
+        _shape_line(labels.get(shape_id, _UNLABELLED), part_notes.get(shape_id))
+        for shape_id in shape_ids
+    ]
     reading = "\n".join(
         [_block("Shapes:", shape_lines), _block("Arrows:", arrow_lines), _block("Notes:", notes)]
     )
