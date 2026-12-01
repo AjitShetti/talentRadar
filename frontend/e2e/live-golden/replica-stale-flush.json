@@ -1,0 +1,22 @@
+{
+  "case": "replica-stale-flush",
+  "samples": 540,
+  "sha256": "05cad1041a690a7d79883861d68c15d414abb1d61f62fe0b46874c774261bac1",
+  "fields": {
+    "samples": "332e15d7c216206ef012d5c7c9f91a3ff850e7b47a1b1348b9415efa5749e608",
+    "budget_inr": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "checks": "bc8b338cb01a993d8446e49256cb1cdbac1d4bf0b3e948aa5e9f03cf741198bf",
+    "cost_inr": "d5dfd53a061cdc0f680ac9fe3cd460d307075aab0b4b72f32ccdb090cefec205",
+    "engine_version": "391552c099c101b131feaf24c5795a6a15bc8ec82015424e0d2b4274a369a0bf",
+    "first_to_give_way": "72421de0bacbcad6a218bf0c2bf6f4e805f700bb1b1e244a52ae6fc38494e637",
+    "peaks": "94a193b8267a19cb8094650de06f16f599bafa927159725e5b6b280fa3047e58",
+    "scenario_version": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "seed": "7ac35f30c3aa2997fc8d3c577a49b6353588c1bc426045ae7d44044953549551",
+    "totals": "7bba929fe0ccaab58fb8149e208bdc42b3e2c71f1ffe19b85af8165a0b21ace8",
+    "warnings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "hours": [
+    "30e299fcad20806218f3d9a0b223790e41630b397f07088bb74f4a40780d1a36",
+    "95b471612f20006b1e979835c87a64e46f1d9290af13e494020bc372b2e7fe02"
+  ]
+}

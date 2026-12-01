@@ -1,7 +1,7 @@
 import { toSeconds } from '../lib/live/clock'
 import { PART_LABEL, defaultKnobs } from '../lib/live/parts'
 import type {
-  DesignGraph, DesignPart, Flow, Knobs, LiveScenario, PartKind, RouteStep, RunResult, Sample,
+  DesignGraph, DesignPart, Flow, Knobs, LiveEvent, LiveScenario, PartKind, RouteStep, RunResult, Sample,
 } from '../lib/live/types'
 
 /**
@@ -103,4 +103,64 @@ export function walk(step: RouteStep): RouteStep[] {
 
 export function parts(step: RouteStep | null): string[] {
   return step === null ? [] : walk(step).map(s => s.part)
+}
+
+/** An event with a label, so a test says only what matters about it. */
+export function liveEvent(over: Partial<LiveEvent> & Pick<LiveEvent, 'id' | 'at' | 'kind'>): LiveEvent {
+  return { for_s: 60, label: `Event ${over.id}`, ...over }
+}
+
+/**
+ * The heaviest design the specs build: twenty parts besides Users (a front door, five services, three
+ * caches, two databases and their replicas, two queues, two workers and an outside service), wired
+ * so that every kind of part takes traffic. Used by the speed spec and the golden cases.
+ */
+export function heavyDesign(): DesignGraph {
+  return graph(
+    [
+      ['a-users', 'users'], ['b-cdn', 'cdn'], ['c-lim', 'rate_limiter'], ['d-lb', 'load_balancer'],
+      ['e-svc1', 'service'], ['e-svc2', 'service'], ['e-svc3', 'service', { autoscale_max: 6 }],
+      ['e-svc4', 'service', { retries: 2 }], ['e-svc5', 'service', { shed: true }],
+      ['f-c1', 'cache', { size_gb: 4 }], ['f-c2', 'cache', { size_gb: 4 }], ['f-c3', 'cache', { size_gb: 4 }],
+      ['g-db1', 'database', { size: 'L' }], ['g-db2', 'database', { size: 'L', standby: true }],
+      ['h-rep1', 'replica', { count: 2 }], ['h-rep2', 'replica'],
+      ['i-q1', 'queue'], ['i-q2', 'queue', { durable: false }],
+      ['j-w1', 'worker', { autoscale_max: 6 }], ['j-w2', 'worker'],
+      ['k-pay', 'outside', {}, { outside: 'brook' }],
+    ],
+    [
+      ['a-users', 'b-cdn'], ['b-cdn', 'c-lim'], ['c-lim', 'd-lb'],
+      ['d-lb', 'e-svc1'], ['d-lb', 'e-svc2'], ['d-lb', 'e-svc3'], ['d-lb', 'e-svc4'], ['d-lb', 'e-svc5'],
+      ['e-svc1', 'f-c1'], ['e-svc2', 'f-c1'], ['e-svc3', 'f-c2'], ['e-svc4', 'f-c2'], ['e-svc5', 'f-c3'],
+      ['f-c1', 'g-db1'], ['f-c2', 'g-db1'], ['f-c3', 'g-db2'], ['g-db1', 'h-rep1'], ['g-db2', 'h-rep2'],
+      ['e-svc1', 'i-q1'], ['e-svc2', 'i-q1'], ['e-svc3', 'i-q1'], ['e-svc4', 'i-q2'], ['e-svc5', 'i-q2'],
+      ['i-q1', 'j-w1'], ['i-q2', 'j-w2'], ['j-w1', 'g-db1'], ['j-w2', 'g-db2'], ['j-w2', 'k-pay'],
+    ],
+  )
+}
+
+/** A whole day (00:00 to 23:59) for `heavyDesign`: three flows, four events, five checks. */
+export function heavyScenario(): LiveScenario {
+  return scenario({
+    window: ['00:00', '23:59'],
+    outside: [{ id: 'brook', label: 'Brookpay', takes: ['writes'], capacity: 400, latency_ms: 180 }],
+    flows: [
+      read('page', [['00:00', 200], ['09:00', 2500], ['13:00', 5000], ['21:00', 800]], { cacheable: true, noise: 0.1, hit_by_gb: [[1, 0.5], [4, 0.85]], fresh_within_s: 30 }),
+      read('feed', [['00:00', 100], ['12:00', 1500], ['23:00', 300]], { noise: 0.1 }),
+      write('order', [['00:00', 10], ['12:00', 220], ['23:00', 30]], { noise: 0.1, effect: 'money', repeat_share: 0.02, must_store: true }),
+    ],
+    events: [
+      liveEvent({ id: 'rush', at: '12:15', kind: 'spike', flow: 'page', factor: 1.5, for_s: 900 }),
+      liveEvent({ id: 'kill', at: '10:00', kind: 'kill', target: 'service' }),
+      liveEvent({ id: 'db', at: '14:00', kind: 'db_down', for_s: 240 }),
+      liveEvent({ id: 'flush', at: '16:00', kind: 'cache_flush', for_s: 60 }),
+    ],
+    checks: [
+      { id: 'fast', kind: 'latency', flow: 'page', p99_ms: 800, label: 'Fast' },
+      { id: 'few', kind: 'errors', flow: 'feed', max_share: 0.05, label: 'Few errors' },
+      { id: 'kept', kind: 'stored', flow: 'order', during: 'db', label: 'Kept' },
+      { id: 'once', kind: 'duplicates', flow: 'order', label: 'Once' },
+      { id: 'cost', kind: 'budget', inr: 500000, label: 'Cheap' },
+    ],
+  })
 }

@@ -1,0 +1,21 @@
+{
+  "case": "retry-storm",
+  "samples": 360,
+  "sha256": "8d33b7addd33c3f4c281e20e42a5ba256f8b230528cc99261147cb1e84a71531",
+  "fields": {
+    "samples": "60653a6f49777c6b5321cca3bdb75e9e2c8fffd758d2e6a5a5ad014f4d6b1081",
+    "budget_inr": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "checks": "e99e60be6bfa17c5e7c192c23cafdb399604f8ef77ee1850ca9ebf16d8d1a7a5",
+    "cost_inr": "0c5a34dcbbf1c6db658c12162bb23612446680ac217921bd85fe2b6ea31f9c95",
+    "engine_version": "391552c099c101b131feaf24c5795a6a15bc8ec82015424e0d2b4274a369a0bf",
+    "first_to_give_way": "7acdf85b35019143e82afa219c8e6f636d5ad2b9eeafaf0f8a1d9caf6779c8e2",
+    "peaks": "3ed49474f4ad1901ed11a1785a52b620e067424acdd49bdbd880b51e6d852a33",
+    "scenario_version": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "seed": "7ac35f30c3aa2997fc8d3c577a49b6353588c1bc426045ae7d44044953549551",
+    "totals": "6ed21917d1043eec4694a94351812a8410b69479efcfc9ffc3bfc5a8d2a8909d",
+    "warnings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "hours": [
+    "60653a6f49777c6b5321cca3bdb75e9e2c8fffd758d2e6a5a5ad014f4d6b1081"
+  ]
+}

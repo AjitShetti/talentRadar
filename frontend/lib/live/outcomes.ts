@@ -72,6 +72,8 @@ export function createOutcomes(inputs: OutcomeInputs): Outcomes {
   const { parts, nodePart, nodeParent, nodeRel, newGroup, kids, roots, noRoute } = plan
   const N = plan.nodeCount
   const F = plan.flows.length
+  // An imported constant read in the hot loop is a property read of the module; a local one is not.
+  const tail = TAIL_FACTOR
 
   // The settings of the call that reaches each node: its caller's.
   const edgeT = new Float64Array(N).fill(Infinity)
@@ -124,18 +126,11 @@ export function createOutcomes(inputs: OutcomeInputs): Outcomes {
   const FAIL = 4
   const SLOW = 5
 
-  /** One call to node `k`: whether it works, how long it takes, and what it asks of `k` next second. */
+  /**
+   * One call to node `k` that is not the usual second (see `combine`): whether it works, how long it
+   * takes, and what it asks of `k` next second.
+   */
   const edge = (k: number): void => {
-    // Nothing wrong with this call: it works, in time, the first time (the usual second).
-    if (ownFail[k] === 0 && inner[k] === 1 && dW[k] * TAIL_FACTOR <= edgeT[k]) {
-      mul[k] = 1
-      rDup[k] = 0
-      edgeSlow[k] = 0
-      out[OK] = 1
-      out[W] = dW[k]
-      out[NO] = dNo[k]
-      return
-    }
     if (plain[k] === 1) {
       const accepted = 1 - ownFail[k]
       const s = accepted * inner[k]
@@ -203,12 +198,27 @@ export function createOutcomes(inputs: OutcomeInputs): Outcomes {
         prod *= group
         group = 0
       }
-      edge(k)
+      let ok: number
+      let callNo: number
+      let callW: number
+      if (ownFail[k] === 0 && inner[k] === 1 && dW[k] * tail <= edgeT[k]) {
+        // Nothing wrong with this call: it works, in time, the first time (the usual second).
+        mul[k] = 1
+        rDup[k] = 0
+        edgeSlow[k] = 0
+        ok = 1
+        callNo = dNo[k]
+        callW = dW[k]
+      } else {
+        edge(k)
+        ok = out[OK]
+        callNo = out[NO]
+        callW = out[W]
+      }
       const rel = nodeRel[k]
-      const ok = out[OK]
       group += rel * ok
-      no += rel * out[NO]
-      w += rel * out[W]
+      no += rel * callNo
+      w += rel * callW
       if (ok < 1) {
         const failing = rel * (1 - ok)
         fail += failing

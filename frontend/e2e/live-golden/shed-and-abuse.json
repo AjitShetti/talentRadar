@@ -1,0 +1,21 @@
+{
+  "case": "shed-and-abuse",
+  "samples": 240,
+  "sha256": "ccd8e164c7d02df0b79b51c3c5dda2547a420aca2ccc3e6f52a69346dde09290",
+  "fields": {
+    "samples": "5dc9c1065eb2279f5bf709527277692d5d9dbda41f0db6f8e71f4bc10ff3d8ea",
+    "budget_inr": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "checks": "6a3fcd38e4279d711827b0860455999e8db5660d78a4e1278a2a0e81d6a2ab37",
+    "cost_inr": "875e20127725eef40d93116f55cf634b50d6b14bcd7d11e31bad3687aa03785d",
+    "engine_version": "391552c099c101b131feaf24c5795a6a15bc8ec82015424e0d2b4274a369a0bf",
+    "first_to_give_way": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "peaks": "ffe6011342a81cfb98080d2ac10f58da3f1955fc174790efddee78ff405b25f5",
+    "scenario_version": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "seed": "7ac35f30c3aa2997fc8d3c577a49b6353588c1bc426045ae7d44044953549551",
+    "totals": "1b311193a32d2825c11cb495ad7d883d5e9816b295962136d7fea7b340900e79",
+    "warnings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "hours": [
+    "5dc9c1065eb2279f5bf709527277692d5d9dbda41f0db6f8e71f4bc10ff3d8ea"
+  ]
+}

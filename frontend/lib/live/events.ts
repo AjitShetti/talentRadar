@@ -75,6 +75,11 @@ export interface Events {
   slow: Float64Array
   warm: Float64Array
   flowsAt(t: number): void
+  /**
+   * The state of the parts at second `t`. Called for each second of the run in order: before the first
+   * event that hits a part starts, and after the last has ended, the arrays hold their defaults and
+   * the call returns at once.
+   */
   partsAt(t: number, pick: PickPart, started: (kind: EventKind, part: number) => void): void
 }
 
@@ -121,6 +126,18 @@ export function createEvents(
   const down = new Uint8Array(partCount)
   const slow = new Float64Array(partCount).fill(1)
   const warm = new Float64Array(partCount).fill(1)
+  // The events that hit a part: before the first starts, and after the last has ended and been
+  // looked at once more, every second would only write the defaults the arrays already hold.
+  let firstPartStart = Infinity
+  let lastPartEnd = -Infinity
+  let unresolved = 0
+  for (let e = 0; e < count; e += 1) {
+    if (wanted[e] === null) continue
+    unresolved += 1
+    if (start[e] < firstPartStart) firstPartStart = start[e]
+    if (end[e] > lastPartEnd) lastPartEnd = end[e]
+  }
+  let settled = false
 
   return {
     count,
@@ -139,6 +156,7 @@ export function createEvents(
       }
     },
     partsAt(t: number, pick: PickPart, started: (k: EventKind, part: number) => void): void {
+      if (t < firstPartStart || settled) return
       dead.fill(0)
       undetected.fill(0)
       down.fill(0)
@@ -149,6 +167,7 @@ export function createEvents(
         if (wanted[e] === null || t < start[e]) continue
         if (resolved[e] === 0) {
           resolved[e] = 1
+          unresolved -= 1
           target[e] = pick(wanted[e] as PartKind, outsideOf[e])
           if (target[e] >= 0) {
             if (k === 'db_down' && hasStandby(target[e])) end[e] = start[e] + Math.min(length[e], FAILOVER_S)
@@ -169,6 +188,7 @@ export function createEvents(
           if (climbed < warm[p]) warm[p] = climbed
         }
       }
+      if (unresolved === 0 && t >= lastPartEnd) settled = true
     },
   }
 }
