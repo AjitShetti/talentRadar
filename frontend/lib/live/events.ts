@@ -18,7 +18,8 @@ import type { Flow, LiveEvent, LiveScenario, PartKind } from './types'
  *  - `abuse`: a flow marked `abuse` sends for `for_s`; a marked flow that no abuse event names
  *    sends all day, and an event that names a flow not marked does nothing.
  *  - `kill`: one instance of the part `target` names is dead for `KILL_RESTART_S` (120 s), whatever
- *    `for_s` says. A part with one instance is down for that long.
+ *    `for_s` says. A part with one instance is down for that long, and a queue that is not durable
+ *    loses its backlog when it is killed, as when it goes down.
  *  - `db_down`: a database is down for `for_s`, or for `FAILOVER_S` (30 s) with a standby.
  *  - `queue_down`, `outside_down`: a queue, or the outside service the event names, is down for `for_s`.
  *  - `slow`: the part `target` names takes `factor` times as long for `for_s`.

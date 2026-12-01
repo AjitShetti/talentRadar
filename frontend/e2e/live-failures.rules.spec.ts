@@ -221,6 +221,42 @@ test.describe('kill: one instance dies and comes back after 120 s', () => {
     expect(Math.min(...instances(result))).toBe(1)
   })
 
+  test('a balancer further up the way counts too: behind a rate limiter, or a cache, the dead instance is dropped after 10 s', () => {
+    const behindLimiter = graph(
+      [
+        ['a-users', 'users'], ['b-lb', 'load_balancer'], ['b2-rl', 'rate_limiter'], ['c-svc', 'service'],
+        ['d-db', 'database'],
+      ],
+      [['a-users', 'b-lb'], ['b-lb', 'b2-rl'], ['b2-rl', 'c-svc'], ['c-svc', 'd-db']],
+    )
+    const limited = runDay(sc, behindLimiter)
+    closeTo(sampleAt(limited, '11:10').flows.f.fail_share, 0.5, 0.01)
+    each(span(limited, '11:10', 130).slice(1).map(s => s.flows.f.fail_share), v => expect(v).toBe(0))
+    expect(limited.totals.f.failed).toBe(500)
+    expect(sampleAt(limited, '11:10', 60).parts['c-svc'].instances).toBe(1)
+
+    // Half the reads are answered by the cache, so half of the half that fail do not reach the service.
+    const cacheScenario = scenario({
+      window: ['11:00', '11:30'],
+      flows: [read('f', [['11:00', 100]], { hit_by_gb: [[2, 0.5]] })],
+      events: [kill],
+    })
+    const behindCache = graph(
+      [['a-users', 'users'], ['b-lb', 'load_balancer'], ['b2-cache', 'cache'], ['c-svc', 'service'], ['d-db', 'database']],
+      [['a-users', 'b-lb'], ['b-lb', 'b2-cache'], ['b2-cache', 'c-svc'], ['c-svc', 'd-db']],
+    )
+    const cached = runDay(cacheScenario, behindCache)
+    closeTo(sampleAt(cached, '11:10').flows.f.fail_share, 0.25, 0.01)
+    each(span(cached, '11:10', 130).slice(1).map(s => s.flows.f.fail_share), v => expect(v).toBe(0))
+    expect(cached.totals.f.failed).toBe(250)
+    // Without the balancer above it, the same design keeps failing for all 120 s.
+    const direct = graph(
+      [['a-users', 'users'], ['b2-cache', 'cache'], ['c-svc', 'service'], ['d-db', 'database']],
+      [['a-users', 'b2-cache'], ['b2-cache', 'c-svc'], ['c-svc', 'd-db']],
+    )
+    each(failShares(runDay(cacheScenario, direct), 'f', '11:10', 120), v => closeTo(v, 0.25, 0.01))
+  })
+
   test('called directly, about half the requests fail for the whole 120 s', () => {
     const result = runDay(sc, plain({ instances: 2 }))
     each(failShares(result, 'f', '11:10', 120), v => closeTo(v, 0.5, 0.01))
@@ -318,6 +354,28 @@ test.describe('queues: what is lost and what is only turned away', () => {
     // While it is down nothing is taken in and nothing is drained.
     const before = sampleAt(result, '11:09', 50).parts['c-q'].backlog
     const after = sampleAt(result, '11:10', 120).parts['c-q'].backlog
+    closeTo(after, before, 1500)
+    expect(after).toBeGreaterThan(30000)
+  })
+
+  test('a kill takes a queue as an outage does: a queue that is not durable loses its backlog, a durable one keeps it', () => {
+    const kill = event({ id: 'q', at: '11:10', kind: 'kill', target: 'queue', for_s: 120 })
+    const killed = scenario({ window: ['11:00', '11:20'], flows: [flow], events: [kill] })
+    const lossy = runDay(killed, queued({ durable: false }))
+    expect(lossy.totals.w.lost).toBeGreaterThan(34000)
+    expect(lossy.totals.w.lost).toBeLessThan(38000)
+    expect(sampleAt(lossy, '11:10', 130).parts['c-q'].backlog).toBeLessThan(2000)
+    // What arrives while it is dead is turned away, and was never acknowledged.
+    expect(lossy.totals.w.failed).toBe(160 * 120)
+    expect(lossy.totals.w.rejected).toBe(160 * 120)
+    expect(sampleAt(lossy, '11:10', 60).parts['c-q'].instances).toBe(0)
+
+    const kept = runDay(killed, queued({ durable: true }))
+    expect(kept.totals.w.lost).toBe(0)
+    expect(kept.totals.w.failed).toBe(160 * 120)
+    // Nothing is taken in and, with the queue gone, the workers have nothing to pull from.
+    const before = sampleAt(kept, '11:09', 50).parts['c-q'].backlog
+    const after = sampleAt(kept, '11:10', 120).parts['c-q'].backlog
     closeTo(after, before, 1500)
     expect(after).toBeGreaterThan(30000)
   })
@@ -507,9 +565,18 @@ test.describe('autoscaling', () => {
       if (p.n > points[i - 1].n) ups.push(p.t)
     })
     expect(ups.length).toBe(4)
-    // The minute above 70% comes first (the ramp passes 70% at about 11:01:40), then 90 s to be ready.
-    expect(ups[0] - toSeconds('11:00')).toBeGreaterThanOrEqual(60 + 90 - 10)
-    for (let i = 1; i < ups.length; i += 1) expect(ups[i] - ups[i - 1]).toBeGreaterThanOrEqual(90)
+    // The load is (100 + 2.5 t) a second, so a service of two is at 70% at 100 s and the last
+    // minute averages above it from 130 s: the decision is made then and the instance is ready 90
+    // s later, at 220 s. A scaler that waited no minute would be ready at 100 + 90 = 190 s, and one
+    // that waited longer would be later; sample times are 10 s apart.
+    expect(ups[0] - toSeconds('11:00')).toBeGreaterThanOrEqual(220 - 15)
+    expect(ups[0] - toSeconds('11:00')).toBeLessThanOrEqual(220 + 15)
+    // Every instance after the first has the minute to fill again (the average is of the part as it
+    // now is) and then 90 s: 150 s apart, and not 90.
+    for (let i = 1; i < ups.length; i += 1) {
+      expect(ups[i] - ups[i - 1]).toBeGreaterThanOrEqual(150 - 10)
+      expect(ups[i] - ups[i - 1]).toBeLessThanOrEqual(150 + 10)
+    }
   })
 
   test('removes one after ten minutes below 30%, one at a time, back to the instances it was set to', () => {
@@ -520,8 +587,15 @@ test.describe('autoscaling', () => {
       if (i > 0 && p.n < points[i - 1].n) downs.push(p.t)
     })
     expect(downs.length).toBe(4)
+    // The load is down to 100 a second at 12:01; the minute's average is under 30% some 20 s later,
+    // and ten minutes after that the first instance goes: 600 s to 720 s from 12:01, not before.
     expect(downs[0] - toSeconds('12:01')).toBeGreaterThanOrEqual(600)
-    for (let i = 1; i < downs.length; i += 1) expect(downs[i] - downs[i - 1]).toBeGreaterThanOrEqual(590)
+    expect(downs[0] - toSeconds('12:01')).toBeLessThanOrEqual(720)
+    // Then one every ten minutes, no sooner and no later.
+    for (let i = 1; i < downs.length; i += 1) {
+      expect(downs[i] - downs[i - 1]).toBeGreaterThanOrEqual(590)
+      expect(downs[i] - downs[i - 1]).toBeLessThanOrEqual(610)
+    }
     expect(points[points.length - 1].n).toBe(2)
     for (const p of points) expect(p.n).toBeGreaterThanOrEqual(2)
   })
@@ -572,6 +646,29 @@ test.describe('replica lag and stale reads', () => {
     expect(result.totals.r.stale).toBeGreaterThan(0)
     expect(sampleAt(result, '11:10').flows.r.stale_share).toBeGreaterThan(0.99)
     expect(result.totals.r.stale).toBeLessThanOrEqual(result.totals.r.requests)
+  })
+
+  test('retries ask a replica again, but no more reads are stale than were asked for', () => {
+    // The replica takes 0.2 s, the service waits 0.1 s and tries three times: three times the reads reach it.
+    const design = graph(
+      [
+        ['a-users', 'users'], ['b-svc', 'service', { instances: 8, timeout_ms: 100, retries: 2 }], ['c-db', 'database'],
+        ['d-rep', 'replica'],
+      ],
+      [['a-users', 'b-svc'], ['b-svc', 'c-db'], ['b-svc', 'd-rep']],
+    )
+    const result = runDay(
+      scenario({
+        window: ['11:00', '11:20'],
+        flows: flows(1, 540),
+        events: [event({ id: 's', at: '11:00', kind: 'slow', target: 'replica', factor: 50, for_s: 1200 })],
+      }),
+      design,
+    )
+    closeTo(peak(result, 'd-rep').util, (3 * 100) / 2000, 0.01)
+    expect(result.totals.r.stale).toBeGreaterThan(0.99 * result.totals.r.requests)
+    expect(result.totals.r.stale).toBeLessThanOrEqual(result.totals.r.requests)
+    for (const s of result.samples) expect(s.flows.r.stale_share).toBeLessThanOrEqual(1)
   })
 
   test('a wider window, or a quiet database, or no replica at all, leaves nothing stale', () => {

@@ -226,7 +226,7 @@ export type RunResult = {
    * `lost` writes acknowledged and then dropped (never in `failed`), `duplicates` second effects of a
    * money flow, `repeats` the repeats and retries of a money flow that reached the point of effect and
    * could have been applied twice (dedupe or not), `stale` reads a lagging replica answered past the
-   * flow's freshness window.
+   * flow's freshness window (never more than `requests`, retries of a read counting once).
    */
   totals: Record<
     string,

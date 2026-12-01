@@ -66,10 +66,11 @@ export { TAIL_FACTOR } from './retries'
  * ## What goes wrong, and how a design copes
  *
  * Every part has a chance of refusing an attempt (`ownFail`): the dead instances a balancer still
- * sends to (all of them when the part is called directly, for the 120 s; from a load balancer
- * only the first 10 s), everything when it is down (`db_down`, `queue_down`, `outside_down`, a
- * killed single instance), what a rate limiter drops, and what shedding turns away. A refused
- * request is not served, so it is never passed on. The rest, in the module that does it:
+ * sends to (all of them when the part is called directly, for the 120 s; with a load balancer
+ * anywhere above it, only the first 10 s), everything when it is down (`db_down`, `queue_down`,
+ * `outside_down`, a killed single instance), what a rate limiter drops, and what shedding turns
+ * away. A refused request is not served, so it is never passed on. The rest, in the module that
+ * does it:
  *
  *  - **Events** (`events.ts`): spikes, abuse, kills, outages, slowness, a flush.
  *  - **Timeouts and retries, and who fails** (`outcomes.ts`): a call that runs past its timeout
@@ -84,7 +85,7 @@ export { TAIL_FACTOR } from './retries'
  *    service where the write ends and is served there is a duplicate effect, unless a part before
  *    it has dedupe on.
  *  - **Lost writes**: a queue over its max backlog drops what arrives, and a queue that is not
- *    durable drops its backlog when `queue_down` takes it. Both were acknowledged, so both are
+ *    durable drops its backlog when `queue_down` or a `kill` takes it. Both were acknowledged, so both are
  *    `lost`, not `failed`. A queue that is down refuses what arrives, which is `failed`.
  *  - **Autoscaling** (`autoscale.ts`) adds and removes instances of a service or a worker.
  *  - **Replica lag** (`replicaLag`): from the database's write utilisation and backlog of the
@@ -208,7 +209,9 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
     if (part.kind === 'cdn') hitBase[n] = CDN_HIT
     else if (part.kind === 'cache') hitBase[n] = cacheHitRate(flows[nodeFlow[n]].hit_by_gb, part.knobs.size_gb)
   }
-  // A node is reached through a balancer, and a write that ends at it can be a duplicate effect.
+  // A node is behind a balancer when one is anywhere above it on the way (a limiter or a cache between
+  // them does not matter: the balancer's health checks still drop the dead instance), and a write that
+  // ends at it can be a duplicate effect.
   const viaBalancer = new Uint8Array(N)
   const dedupedBefore = new Uint8Array(N)
   const isEffect = new Uint8Array(N)
@@ -216,7 +219,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   for (let n = 0; n < N; n += 1) {
     const parent = nodeParent[n]
     if (parent >= 0) {
-      viaBalancer[n] = parts[nodePart[parent]].kind === 'load_balancer' ? 1 : 0
+      viaBalancer[n] = parts[nodePart[parent]].kind === 'load_balancer' || viaBalancer[parent] === 1 ? 1 : 0
       dedupedBefore[n] = dedupedBefore[parent] === 1 || dedupes[nodePart[parent]] === 1 ? 1 : 0
     }
     const kind = parts[nodePart[n]].kind
@@ -506,11 +509,11 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       }
       demand -= refused * load
     }
-    // A worker takes no job while every queue that feeds it is down, or when none of it is alive.
+    // A worker takes no job while every queue that feeds it is gone (down, or killed), or when none of it is alive.
     let frozen = worker && instances[p] - dead <= 0
     if (worker && !frozen && feeders[p].length > 0) {
       frozen = true
-      for (const q of feeders[p]) if (events.down[q] === 0) frozen = false
+      for (const q of feeders[p]) if (events.down[q] === 0 && instances[q] - Math.min(events.dead[q], instances[q]) > 0) frozen = false
     }
     const share = frozen ? 0 : demand > 1 ? 1 / demand : 1
     let waiting = 0
@@ -557,7 +560,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       lostSum[f] += lostNow[f]
       dupSum[f] += dupNow[f]
       repeatSum[f] += copyNow[f]
-      staleSum[f] += staleNow[f]
+      staleSum[f] += staleNow[f] < rate[f] ? staleNow[f] : rate[f]
       blockRequests[f] += rate[f]
       blockLost[f] += lostNow[f]
       blockRepeats[f] += copyNow[f]
@@ -622,7 +625,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
     }
   }
   const started = (kind: LiveEvent['kind'], p: number): void => {
-    if (kind === 'queue_down' && isQueue[p] === 1 && durable[p] === 0) loseBacklog(p)
+    if ((kind === 'queue_down' || kind === 'kill') && isQueue[p] === 1 && durable[p] === 0) loseBacklog(p)
   }
   const pick = createPicker(plan, rate, hitBase)
 
