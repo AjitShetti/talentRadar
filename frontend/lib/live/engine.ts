@@ -66,11 +66,11 @@ export { TAIL_FACTOR } from './retries'
  * ## What goes wrong, and how a design copes
  *
  * Every part has a chance of refusing an attempt (`ownFail`): the dead instances a balancer still
- * sends to (all of them when the part is called directly, for the 120 s; with a load balancer
- * anywhere above it, only the first 10 s), everything when it is down (`db_down`, `queue_down`,
- * `outside_down`, a killed single instance), what a rate limiter drops, and what shedding turns
- * away. A refused request is not served, so it is never passed on. The rest, in the module that
- * does it:
+ * sends to (all of them when the part is called directly, for the 120 s; the first 10 s when a
+ * load balancer is its caller, or is above it through limiters, caches and CDNs only), everything
+ * when it is down (`db_down`, `queue_down`, `outside_down`, a killed single instance), what a rate
+ * limiter drops, and what shedding turns away. A refused request is not served, so it is never
+ * passed on. The rest, in the module that does it:
  *
  *  - **Events** (`events.ts`): spikes, abuse, kills, outages, slowness, a flush.
  *  - **Timeouts and retries, and who fails** (`outcomes.ts`): a call that runs past its timeout
@@ -209,9 +209,10 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
     if (part.kind === 'cdn') hitBase[n] = CDN_HIT
     else if (part.kind === 'cache') hitBase[n] = cacheHitRate(flows[nodeFlow[n]].hit_by_gb, part.knobs.size_gb)
   }
-  // A node is behind a balancer when one is anywhere above it on the way (a limiter or a cache between
-  // them does not matter: the balancer's health checks still drop the dead instance), and a write that
-  // ends at it can be a duplicate effect.
+  // A node is behind a balancer when the part that calls it is one, or is a limiter, a cache, a CDN or
+  // another balancer that is itself behind one: those pass the balancer's traffic on, so its health
+  // checks still drop a dead instance. A service or a worker in between breaks the chain, because the
+  // checks never reach past it. And a write that ends at a node can be a duplicate effect.
   const viaBalancer = new Uint8Array(N)
   const dedupedBefore = new Uint8Array(N)
   const isEffect = new Uint8Array(N)
@@ -219,7 +220,8 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   for (let n = 0; n < N; n += 1) {
     const parent = nodeParent[n]
     if (parent >= 0) {
-      viaBalancer[n] = parts[nodePart[parent]].kind === 'load_balancer' || viaBalancer[parent] === 1 ? 1 : 0
+      const above = parts[nodePart[parent]].kind
+      viaBalancer[n] = above === 'load_balancer' || (viaBalancer[parent] === 1 && (above === 'rate_limiter' || above === 'cache' || above === 'cdn')) ? 1 : 0
       dedupedBefore[n] = dedupedBefore[parent] === 1 || dedupes[nodePart[parent]] === 1 ? 1 : 0
     }
     const kind = parts[nodePart[n]].kind

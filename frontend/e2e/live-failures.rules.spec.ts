@@ -257,6 +257,23 @@ test.describe('kill: one instance dies and comes back after 120 s', () => {
     each(failShares(runDay(cacheScenario, direct), 'f', '11:10', 120), v => closeTo(v, 0.25, 0.01))
   })
 
+  test('a service between the balancer and the part breaks the chain: its dead instance is not dropped, and keeps failing for the whole 120 s', () => {
+    // 'c-orders' sorts before 'd-api', so the tie in traffic is the kill's to take.
+    const behindService = graph(
+      [
+        ['a-users', 'users'], ['b-lb', 'load_balancer'], ['d-api', 'service', { instances: 4 }],
+        ['c-orders', 'service', { instances: 2 }], ['e-db', 'database'],
+      ],
+      [['a-users', 'b-lb'], ['b-lb', 'd-api'], ['d-api', 'c-orders'], ['c-orders', 'e-db']],
+    )
+    const result = runDay(sc, behindService)
+    expect(sampleAt(result, '11:10', 30).parts['c-orders'].instances).toBe(1)
+    expect(sampleAt(result, '11:10', 30).parts['d-api'].instances).toBe(4)
+    each(failShares(result, 'f', '11:10', 120), v => closeTo(v, 0.5, 0.01))
+    each(failShares(result, 'f', '11:12', 1200), v => expect(v).toBe(0))
+    expect(result.totals.f.failed).toBe(6000)
+  })
+
   test('called directly, about half the requests fail for the whole 120 s', () => {
     const result = runDay(sc, plain({ instances: 2 }))
     each(failShares(result, 'f', '11:10', 120), v => closeTo(v, 0.5, 0.01))
