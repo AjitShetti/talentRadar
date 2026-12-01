@@ -19,6 +19,7 @@ Opening, saving and reading a system design answer (spec 4.5). No model call hap
 from __future__ import annotations
 
 import copy
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -41,6 +42,8 @@ from services.practice.errors import (
 )
 from storage.database import AsyncSessionLocal
 from storage.models import PracticeDay, PracticeDesignAnswer
+
+logger = logging.getLogger(__name__)
 
 SCENE_RETENTION = timedelta(days=180)
 ANSWER_RETENTION = timedelta(days=400)
@@ -125,13 +128,28 @@ def _problem(problem: DesignProblem) -> dict[str, Any]:
     }
 
 
+def _stored_run(answer: PracticeDesignAnswer, problem: DesignProblem) -> dict[str, Any] | None:
+    """The answer's Live day run as the page gets it. A row that does not read back is no run, not
+    an error: it is logged (ids only, never what the row held) and the page opens as if none was
+    made. ``record_run`` stays strict, and its next run replaces the row."""
+    view = live_run_view(answer.live_run, problem.live, answer.scene or [])
+    if view is None and answer.live_run is not None and problem.live is not None:
+        logger.warning(
+            "practice: the stored live run of answer %s (user %s, problem %s) does not read back",
+            answer.id,
+            answer.user_id,
+            answer.question_slug,
+        )
+    return view
+
+
 def _answer(answer: PracticeDesignAnswer, problem: DesignProblem) -> dict[str, Any]:
     """The saved answer, and its Live day run (``current`` false once the drawing has changed)."""
     return {
         "elements": answer.scene,
         "reasoning": answer.reasoning or "",
         "saved_at": _iso(answer.updated_at),
-        "live_run": live_run_view(answer.live_run, problem.live, answer.scene or []),
+        "live_run": _stored_run(answer, problem),
     }
 
 

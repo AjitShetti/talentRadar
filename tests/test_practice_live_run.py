@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import event, select
+from sqlalchemy import JSON, event, select
 from sqlalchemy.dialects.postgresql.base import PGDialect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -39,11 +39,13 @@ from domain.practice_live import (
     ENGINE_VERSIONS,
     KNOBS,
     LIVE_PART_KINDS,
+    StoredRunError,
     clamp_knobs,
     live_run_view,
     parse_run,
     parts_hash,
     read_parts,
+    run_view,
 )
 from services.cache_backend import CacheBackend
 from services.practice import daily, design
@@ -1122,6 +1124,200 @@ async def test_the_route_needs_a_token(asha: str) -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anonymous:
         response = await anonymous.post("/api/v1/practice/design/x/run", json=run_body())
     assert response.status_code in (401, 403)
+
+
+# ------------------------------------------------- a stored run that does not read back
+
+
+def _without(key: str) -> Callable[[dict[str, Any]], Any]:
+    return lambda stored: stored.pop(key)
+
+
+def _put(key: str, value: Any) -> Callable[[dict[str, Any]], Any]:
+    return lambda stored: stored.__setitem__(key, value)
+
+
+def _in_check(**over: Any) -> Callable[[dict[str, Any]], Any]:
+    return lambda stored: stored["checks"][0].update(over)
+
+
+def _in_give_way(**over: Any) -> Callable[[dict[str, Any]], Any]:
+    return lambda stored: stored["first_to_give_way"].update(over)
+
+
+def _without_in_give_way(key: str) -> Callable[[dict[str, Any]], Any]:
+    return lambda stored: stored["first_to_give_way"].pop(key)
+
+
+#: A stored run as the database might hold it after someone edited the row by hand, or a bug wrote
+#: it: each is a change to a good one that ``record_run`` could never have made.
+CORRUPT: dict[str, Callable[[dict[str, Any]], Any]] = {
+    "no checks key": _without("checks"),
+    "checks is a string": _put("checks", "all of them"),
+    "checks is empty": _put("checks", []),
+    "a check is a number": _put("checks", [7]),
+    "a check has no id": lambda s: s["checks"][0].pop("id"),
+    "a check id that is not a string": _in_check(id=5),
+    "a check id too long for the page": _in_check(id="x" * 100),
+    "a check has no held": lambda s: s["checks"][0].pop("held"),
+    "held is a word": _in_check(held="yes"),
+    "worst value is a string": _in_check(worst_value="12"),
+    "worst value is infinite": _in_check(worst_value=float("inf")),
+    "worst value is not a number": _in_check(worst_value=float("nan")),
+    "worst value is negative": _in_check(worst_value=-1),
+    "a time outside the day": _in_check(worst_at=86_400),
+    "a fractional time": _in_check(worst_at=1.5),
+    "a total below the worst value": _in_check(worst_value=10.0, of=3),
+    "no at": _without("at"),
+    "at is a number": _put("at", 1234),
+    "no runs": _without("runs"),
+    "runs is a string": _put("runs", "3"),
+    "runs is zero": _put("runs", 0),
+    "runs is a bool": _put("runs", True),
+    "no cost": _without("cost_inr"),
+    "cost is a string": _put("cost_inr", "31650"),
+    "cost is fractional": _put("cost_inr", 1.5),
+    "cost is negative": _put("cost_inr", -1),
+    "give way is a list": _put("first_to_give_way", ["db"]),
+    "give way is a string": _put("first_to_give_way", "db"),
+    "give way is empty": _put("first_to_give_way", {}),
+    "give way has an unknown reason": _in_give_way(reason="slow"),
+    "give way has no label": _without_in_give_way("label"),
+    "give way label is a number": _in_give_way(label=5),
+    "give way has no element id": _without_in_give_way("element_id"),
+    "give way time outside the day": _in_give_way(at=-1),
+}
+
+
+def corrupt(change: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:
+    stored = copy.deepcopy(stored_run())
+    change(stored)
+    return stored
+
+
+def test_a_good_stored_run_reads_back_and_a_corrupt_one_is_none() -> None:
+    assert live_run_view(stored_run(), SCENARIO, drawing()) is not None
+    # No scenario, or no run, is no run as it always was.
+    assert live_run_view(None, SCENARIO, drawing()) is None
+    assert live_run_view(stored_run(), None, drawing()) is None
+
+
+@pytest.mark.parametrize("name", list(CORRUPT))
+def test_a_stored_run_that_does_not_read_back_is_no_run(name: str) -> None:
+    stored = corrupt(CORRUPT[name])
+    assert live_run_view(stored, SCENARIO, drawing()) is None
+    with pytest.raises(StoredRunError):
+        run_view(stored, SCENARIO, drawing())
+
+
+@pytest.mark.parametrize("stored", [[], [1, 2], "a run", 7, 1.5, True])
+def test_a_stored_value_that_is_not_an_object_is_no_run(stored: Any) -> None:
+    assert live_run_view(stored, SCENARIO, drawing()) is None
+
+
+def test_what_record_run_writes_always_reads_back() -> None:
+    # The read is as strict as the write: a run `parse_run` accepted, stored with its extras, is read.
+    body = breaking(run_body(first_to_give_way=GIVES_WAY), "once", of=400.0, worst_value=319.5)
+    stored = {
+        **parsed(body),
+        "at": "2026-11-03T06:00:00+00:00",
+        "runs": 4,
+        "parts_hash": parts_hash(drawing()),
+    }
+    view = run_view(stored, SCENARIO, drawing())
+    assert view["runs"] == 4 and view["current"] is True and view["total"] == len(CHECK_IDS)
+    assert view["checks"][0]["of"] == 400 and view["checks"][0]["worst_value"] == 319.5
+
+
+async def store_raw(db: Db, value: Any) -> None:
+    """Put ``value`` in the one answer's ``live_run``, as a hand edit of the row would."""
+    async with db.factory() as session:
+        row = (await session.execute(select(PracticeDesignAnswer))).scalar_one()
+        row.live_run = value
+        await session.commit()
+
+
+#: Three ways a row can be wrong that a person's page must survive: keys missing, a value of the
+#: wrong type that a schema would refuse, and no object at all.
+SHAPES_ON_THE_PAGE: dict[str, Any] = {
+    "keys missing": {"at": "2026-11-03T06:00:00+00:00", "runs": 1},
+    "a wrong type the response schema would refuse": corrupt(_in_check(worst_value="twelve")),
+    "an id too long for the response schema": corrupt(_in_check(id="x" * 100)),
+    "not an object": ["a", "list"],
+}
+
+
+@pytest.mark.parametrize("name", list(SHAPES_ON_THE_PAGE))
+async def test_a_page_with_a_corrupt_stored_run_is_a_page_with_no_run(
+    db: Db, asha: str, name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    slug = await drawn(asha)
+    await store_raw(db, SHAPES_ON_THE_PAGE[name])
+    with caplog.at_level("WARNING", logger="services.practice.design"):
+        page = await design.read_page(asha, slug, now=TUESDAY)
+    assert page["answer"]["live_run"] is None
+    assert page["answer"]["reasoning"] == "Why." and page["answer"]["elements"] == drawing()
+    # Logged, with ids and nothing the row held.
+    (record,) = [r for r in caplog.records if r.name == "services.practice.design"]
+    (answer,) = await answers_of(db)
+    assert str(answer.id) in record.getMessage() and str(answer.user_id) in record.getMessage()
+    for held in ("twelve", "xxxx", "'list'", "2026-11-03"):
+        assert held not in caplog.text, held
+
+
+async def test_a_stored_json_null_is_no_run_and_no_warning(
+    db: Db, asha: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    slug = await drawn(asha)
+    await store_raw(db, JSON.NULL)
+    with caplog.at_level("WARNING", logger="services.practice.design"):
+        page = await design.read_page(asha, slug, now=TUESDAY)
+    assert page["answer"]["live_run"] is None
+    assert [r for r in caplog.records if r.name == "services.practice.design"] == []
+
+
+async def test_a_good_stored_run_is_still_read_and_not_logged(
+    db: Db, asha: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    slug = await drawn(asha)
+    await design.record_run(asha, slug, run_body(first_to_give_way=GIVES_WAY), TUESDAY)
+    with caplog.at_level("WARNING", logger="services.practice.design"):
+        page = await design.read_page(asha, slug, now=TUESDAY)
+    assert page["answer"]["live_run"]["current"] is True
+    assert [r for r in caplog.records if r.name == "services.practice.design"] == []
+
+
+async def test_a_run_posted_over_a_corrupt_one_replaces_it(db: Db, asha: str) -> None:
+    # The write stays as strict as ever, and it does not trust what is there: `runs` starts again.
+    slug = await drawn(asha)
+    await store_raw(db, ["junk"])
+    result = await design.record_run(asha, slug, run_body(), TUESDAY)
+    assert result["runs"] == 1
+    page = await design.read_page(asha, slug, now=TUESDAY)
+    assert page["answer"]["live_run"]["runs"] == 1
+
+
+@pytest.mark.parametrize("name", list(SHAPES_ON_THE_PAGE))
+async def test_the_route_answers_200_with_no_run_for_a_corrupt_stored_run(
+    client: AsyncClient, db: Db, name: str
+) -> None:
+    slug = await saved(client)
+    await store_raw(db, SHAPES_ON_THE_PAGE[name])
+    response = await client.get(f"/api/v1/practice/design/{slug}")
+    assert response.status_code == 200
+    assert response.json()["answer"]["live_run"] is None
+    # Feedback's page reads the same row and answers the same way.
+    assert response.json()["answer"]["reasoning"] == "Why."
+
+
+async def test_the_route_still_shows_a_good_stored_run(client: AsyncClient, db: Db) -> None:
+    slug = await saved(client)
+    posted = await client.post(
+        f"/api/v1/practice/design/{slug}/run", json=run_body(first_to_give_way=GIVES_WAY)
+    )
+    assert posted.status_code == 200
+    page = await client.get(f"/api/v1/practice/design/{slug}")
+    assert page.status_code == 200 and page.json()["answer"]["live_run"] == posted.json()
 
 
 # --------------------------------------------------------------------------------- the migration

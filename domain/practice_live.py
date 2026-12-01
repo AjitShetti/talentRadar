@@ -912,6 +912,11 @@ class LiveRunError(ValueError):
     """A posted run the server cannot store. The message is a sentence for the person."""
 
 
+class StoredRunError(ValueError):
+    """A stored run that does not read back: ``record_run`` could not have written it (a row edited
+    by hand, or written by a bug). The message names the field, never the value."""
+
+
 _UNREADABLE = "That run could not be read. Run the day again."
 _ENGINE = (
     "That run came from an engine version this server does not know. Reload the page and run again."
@@ -1064,17 +1069,71 @@ def parse_run(
     }
 
 
+def _read_back(stored: Mapping[Any, Any]) -> dict[str, Any]:
+    """A stored run, checked as strictly as ``parse_run`` checks a posted one, or
+    :class:`StoredRunError`.
+
+    What the page gets is validated again by its response schema, and a row that fails there is a
+    500 for a person who only opened their answer. So the row is held to what ``record_run`` writes:
+    ``at`` and ``runs`` (a count from 1), each check as ``parse_run`` reads one (its id as a scenario
+    names them), the cost, and the part that gave way with its label. ``parts_hash`` and the versions
+    are not read here: ``current`` compares them and a wrong one is simply not a match.
+    """
+    at, runs = stored.get("at"), stored.get("runs")
+    if not isinstance(at, str):
+        raise StoredRunError("at is not text")
+    if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
+        raise StoredRunError("runs is not a count")
+    listed = stored.get("checks")
+    if not isinstance(listed, list) or not listed:
+        raise StoredRunError("checks is not a list of results")
+    checks: list[dict[str, Any]] = []
+    for item in listed:
+        check_id = item.get("id") if isinstance(item, Mapping) else None
+        if not isinstance(check_id, str) or not _ID.fullmatch(check_id):
+            raise StoredRunError("a check has no readable id")
+        try:
+            checks.append(_read_result(check_id, item))
+        except LiveRunError as error:
+            raise StoredRunError("a check's result does not read back") from error
+    cost = _count_up_to(stored.get("cost_inr"), MAX_COST_INR)
+    if cost is None:
+        raise StoredRunError("cost_inr is not rupees")
+    give_way: dict[str, Any] | None = None
+    raw = stored.get("first_to_give_way")
+    if raw is not None:
+        if not isinstance(raw, Mapping):
+            raise StoredRunError("first_to_give_way is not an object")
+        element_id, label, reason = raw.get("element_id"), raw.get("label"), raw.get("reason")
+        at_second = _second(raw.get("at"))
+        if (
+            not isinstance(element_id, str)
+            or not isinstance(label, str)
+            or reason not in GIVE_WAY_REASONS
+            or at_second is None
+        ):
+            raise StoredRunError("first_to_give_way does not read back")
+        give_way = {"element_id": element_id, "label": label, "reason": reason, "at": at_second}
+    return {
+        "at": at,
+        "runs": runs,
+        "checks": checks,
+        "cost_inr": cost,
+        "first_to_give_way": give_way,
+    }
+
+
 def run_view(
     stored: Mapping[str, Any], scenario: Mapping[str, Any], elements: Sequence[object]
 ) -> dict[str, Any]:
     """A stored run as the page gets it: the verdicts counted, the budget the scenario names, and
-    whether it is ``current``.
+    whether it is ``current``. :class:`StoredRunError` when the row does not read back.
 
     ``current`` says the run is of the drawing as it is stored now (its parts hash is the stored
     drawing's), of the scenario version the problem has now, by an engine version the server still
     accepts. Anything else, the drawing changed in another tab included, is an earlier run.
     """
-    checks = [dict(check) for check in stored["checks"]]
+    run = _read_back(stored)
     budget = next(
         (c.get("inr") for c in scenario.get("checks", []) if c.get("kind") == "budget"), None
     )
@@ -1085,16 +1144,16 @@ def run_view(
         and isinstance(engine, str)
         and engine in ENGINE_VERSIONS
     )
-    give_way = stored.get("first_to_give_way")
+    checks = run["checks"]
     return {
-        "at": stored["at"],
-        "runs": stored["runs"],
+        "at": run["at"],
+        "runs": run["runs"],
         "held": sum(1 for check in checks if check["held"]),
         "total": len(checks),
         "checks": checks,
-        "cost_inr": stored["cost_inr"],
+        "cost_inr": run["cost_inr"],
         "budget_inr": budget,
-        "first_to_give_way": dict(give_way) if give_way else None,
+        "first_to_give_way": run["first_to_give_way"],
         "current": current,
     }
 
@@ -1103,10 +1162,14 @@ def live_run_view(
     stored: object, scenario: Mapping[str, Any] | None, elements: Sequence[object]
 ) -> dict[str, Any] | None:
     """What a page read shows of ``stored``, whatever the answer row holds: :func:`run_view`, or
-    ``None`` when there is no run or the problem has no scenario (it was taken out since)."""
+    ``None`` when there is no run, the problem has no scenario (it was taken out since), or the row
+    does not read back (a run nobody could see is no run, and a page is never a 500 for it)."""
     if not isinstance(stored, Mapping) or scenario is None:
         return None
-    return run_view(stored, scenario, elements)
+    try:
+        return run_view(stored, scenario, elements)
+    except StoredRunError:
+        return None
 
 
 # ======================================================================= what the model is told
