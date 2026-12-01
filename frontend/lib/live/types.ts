@@ -145,3 +145,61 @@ export type DesignGraph = {
   calls: [string, string][]
   warnings: string[]
 }
+
+// ------------------------------------------------------------------------------- routes and runs
+
+/**
+ * One part on the way of a flow (spec 6.2). `calls` run one after another, and the children of one
+ * kind of part are alternatives that split the request: two services behind a load balancer each
+ * carry half, while a service that calls a database and a queue calls both. `share` is the
+ * fraction of the flow's requests that reach the part by the split alone, so a cache's or a CDN's
+ * hits, which the engine takes off at run time, are not in it: whatever sits under a cache or a
+ * CDN is reached by the misses. `async` marks the work behind a queue, the workers and what they
+ * call, which the request does not wait for.
+ */
+export type RouteStep = { part: string; share: number; calls: RouteStep[]; async?: boolean }
+
+/** One moment of the day, as the page charts it. */
+export type Sample = {
+  /** Seconds of the IST day. */
+  t: number
+  flows: Record<
+    string,
+    { rps: number; p99_ms: number; fail_share: number; delay_s: number; stale_share: number }
+  >
+  parts: Record<string, { util: number; backlog: number; instances: number }>
+}
+
+/** What one check came to; Task 5's. `of` is what `worst_value` is out of (repeats, writes) or null. */
+export type CheckVerdict = {
+  id: string
+  held: boolean
+  worst_at: number | null
+  worst_value: number
+  from: number | null
+  to: number | null
+  of: number | null
+}
+
+/** The whole day, run: series every 10 s, the verdicts, the cost and what could not be read. */
+export type RunResult = {
+  engine_version: string
+  scenario_version: number
+  seed: number
+  samples: Sample[]
+  checks: CheckVerdict[]
+  first_to_give_way: {
+    part: string
+    reason: 'saturated' | 'down' | 'outside_down' | 'retry_storm'
+    at: number
+  } | null
+  cost_inr: number
+  budget_inr: number | null
+  /** Every part but Users, with its highest utilisation, when, and its backlog then. */
+  peaks: { part: string; util: number; at: number; backlog: number }[]
+  warnings: string[]
+  totals: Record<
+    string,
+    { requests: number; failed: number; lost: number; rejected: number; duplicates: number; stale: number }
+  >
+}
