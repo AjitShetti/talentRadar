@@ -1,7 +1,7 @@
 import { createAutoscaler } from './autoscale'
 import { createWatch, firstToGiveWay, judge } from './checks'
 import type { Span } from './checks'
-import { toSeconds } from './clock'
+import { SAMPLE_EVERY_S, toSeconds } from './clock'
 import { CDN_HIT, cacheHitRate, congestion, lineAt, rateLine } from './curves'
 import { createEvents, createPicker } from './events'
 import { modelOf } from './model'
@@ -132,8 +132,8 @@ export { TAIL_FACTOR } from './retries'
 
 export const ENGINE_VERSION = '1'
 
-/** Seconds between two samples. */
-export const SAMPLE_EVERY_S = 10
+/** Seconds between two samples (defined with the clock, which `checks` also reads). */
+export { SAMPLE_EVERY_S }
 
 /** How much of the change in a part's hold time one step takes up. */
 const HOLD_SMOOTHING = 0.2

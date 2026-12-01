@@ -6,6 +6,9 @@
 const DAY = 86400
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/
 
+/** Seconds between two samples of a run. */
+export const SAMPLE_EVERY_S = 10
+
 function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n)
 }

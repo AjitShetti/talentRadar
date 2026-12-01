@@ -55,12 +55,14 @@ interface Options {
   events?: LiveEvent[]
   spans?: Record<string, [number, number]>
   warmup?: number
+  /** The scenario's window; two hours from 11:00 unless a test needs a longer day. */
+  window?: [string, string]
 }
 
 /** One check judged over two hours of one flow. */
 function verdictOf(c: Check, samples: Sample[], options: Options = {}): CheckVerdict {
   const sc = scenario({
-    window: ['11:00', '13:00'],
+    window: options.window ?? ['11:00', '13:00'],
     flows: [read('f', [['11:00', 100]])],
     checks: [c],
     events: options.events ?? [],
@@ -88,7 +90,7 @@ test.describe('latency', () => {
     const v = verdictOf(latency(800), samples)
     expect(v.held).toBe(false)
     expect(v.from).toBe(toSeconds('11:26'))
-    expect(v.to).toBe(toSeconds('11:47') - 10)
+    expect(v.to).toBe(toSeconds('11:47'))
     expect(v.worst_value).toBe(3100)
     expect(v.worst_at).toBe(toSeconds('11:40'))
     expect(v.of).toBeNull()
@@ -110,12 +112,12 @@ test.describe('latency', () => {
     const two = verdictOf(latency(800), series(120, t => (inMinutes(30, 31)(t) ? { p99_ms: 900 } : {})))
     expect(two.held).toBe(false)
     expect(two.from).toBe(START + 30 * 60)
-    expect(two.to).toBe(START + 31 * 60 + 50)
+    expect(two.to).toBe(START + 32 * 60)
 
     const apart = verdictOf(latency(800), series(120, t => (inMinutes(10, 90)(t) ? { p99_ms: 900 } : {})))
     expect(apart.held).toBe(false)
     expect(apart.from).toBe(START + 10 * 60)
-    expect(apart.to).toBe(START + 90 * 60 + 50)
+    expect(apart.to).toBe(START + 91 * 60)
   })
 
   test('one slow sample makes its whole minute a bad minute, and no more', () => {
@@ -149,7 +151,54 @@ test.describe('latency', () => {
     expect(v.held).toBe(false)
     expect(v.worst_value).toBe(0)
     expect(v.worst_at).toBe(START + 30 * 60)
-    expect(checkDetail(latency(800), v)).toBe('11:30 to 11:31. No request was answered')
+    expect(checkDetail(latency(800), v)).toBe('11:30 to 11:32. No request was answered')
+  })
+
+  // A second that nobody answered ranks worst, with a p99 of 0 of its own. A check that forgives
+  // that minute (of_window) is held, and its worst value is the worst real one.
+  const nobody = inMinutes(30)
+  const forgiven = (t: number) => (nobody(t) ? { p99_ms: 0, fail_share: 1 } : t === toSeconds('12:04') ? { p99_ms: 165 } : {})
+
+  test('a held check that forgave a minute nobody was answered in names the worst real p99, not 0 ms', () => {
+    const v = verdictOf(latency(800), series(120, forgiven))
+    expect(v).toEqual({ id: 'c', held: true, worst_at: toSeconds('12:04'), worst_value: 165, from: null, to: null, of: null })
+    expect(checkDetail(latency(800), v)).toBe('Worst p99 165 ms, at 12:04')
+  })
+
+  test('a check that broke on slow minutes does not hide the worst one behind a forgiven minute nobody was answered in', () => {
+    const slow = inMinutes(40, 41)
+    const v = verdictOf(latency(800), series(120, t => (nobody(t) ? { p99_ms: 0, fail_share: 1 } : slow(t) ? { p99_ms: t === toSeconds('11:41') + 20 ? 3100 : 900 } : {})))
+    expect(v.held).toBe(false)
+    expect(v.worst_value).toBe(3100)
+    expect(v.worst_at).toBe(toSeconds('11:41') + 20)
+    expect(checkDetail(latency(800), v)).toBe('11:30 to 11:42. Worst p99 3,100 ms, at 11:41')
+  })
+
+  test('a check that broke because of the minute nobody was answered in still says so', () => {
+    // One slow minute alone is let through (1 in 120); with the minute nobody was answered in, it is two.
+    const slow = inMinutes(40)
+    const bits = (t: number) => (nobody(t) ? { p99_ms: 0, fail_share: 1 } : slow(t) ? { p99_ms: 900 } : {})
+    const v = verdictOf(latency(800), series(120, bits))
+    expect(v.held).toBe(false)
+    expect(v.worst_value).toBe(0)
+    expect(v.worst_at).toBe(START + 30 * 60)
+    expect(checkDetail(latency(800), v)).toBe('11:30 to 11:41. No request was answered')
+  })
+
+  test('to is where the last breaking sample ends, so a break that runs to 12:12 reads "to 12:12"', () => {
+    const samples = series(120, t => (t >= toSeconds('11:26') && t < toSeconds('12:12') ? { p99_ms: 2400 } : {}))
+    const v = verdictOf(latency(800), samples)
+    expect(v.from).toBe(toSeconds('11:26'))
+    expect(v.to).toBe(toSeconds('12:12'))
+    expect(checkDetail(latency(800), v)).toBe('11:26 to 12:12. Worst p99 2,400 ms, at 11:26')
+  })
+
+  test('a break that runs to the end of the window ends there, and never past it', () => {
+    const tail = series(120, t => (t >= toSeconds('12:30') ? { p99_ms: 2400 } : {}))
+    expect(verdictOf(latency(800), tail).to).toBe(toSeconds('13:00'))
+    // Samples beyond the window's end (the engine makes none) do not stretch the break past it.
+    const beyond = series(130, t => (t >= toSeconds('12:30') ? { p99_ms: 2400 } : {}))
+    expect(verdictOf(latency(800), beyond).to).toBe(toSeconds('13:00'))
   })
 })
 
@@ -168,7 +217,7 @@ test.describe('during', () => {
     const inside = verdictOf(during, over(t => t >= toSeconds('11:31') && t < toSeconds('11:32')), { events: [db] })
     expect(inside.held).toBe(false)
     expect(inside.from).toBe(toSeconds('11:31'))
-    expect(inside.to).toBe(toSeconds('11:32') - 10)
+    expect(inside.to).toBe(toSeconds('11:32'))
 
     // 11:34:00 is the first second after four minutes; the sample at 11:33:50 is the last inside.
     const after = verdictOf(during, over(t => t >= toSeconds('11:34')), { events: [db] })
@@ -238,7 +287,7 @@ test.describe('errors and fresh', () => {
     const v = verdictOf(errors(0.01), blip)
     expect(v.held).toBe(false)
     expect(v.from).toBe(toSeconds('11:40'))
-    expect(v.to).toBe(toSeconds('11:40'))
+    expect(v.to).toBe(toSeconds('11:40') + 10)
     expect(v.worst_value).toBe(0.3)
     expect(verdictOf(errors(0.01, { of_window: 0.99 }), blip).held).toBe(true)
   })
@@ -256,7 +305,7 @@ test.describe('errors and fresh', () => {
     const v = verdictOf(fresh(0.05), stale)
     expect(v.held).toBe(false)
     expect(v.from).toBe(toSeconds('12:00'))
-    expect(v.to).toBe(toSeconds('12:05') - 10)
+    expect(v.to).toBe(toSeconds('12:05'))
     expect(v.worst_value).toBe(0.5)
   })
 })
@@ -269,10 +318,10 @@ test.describe('delay', () => {
       if (t < toSeconds('12:26') || t >= toSeconds('13:12')) return {}
       return { delay_s: t === toSeconds('12:54') ? 319 : 200 }
     })
-    const v = verdictOf(delay(120), samples)
+    const v = verdictOf(delay(120), samples, { window: ['11:00', '13:30'] })
     expect(v).toEqual({
       id: 'c', held: false, worst_at: toSeconds('12:54'), worst_value: 319,
-      from: toSeconds('12:26'), to: toSeconds('13:12') - 10, of: null,
+      from: toSeconds('12:26'), to: toSeconds('13:12'), of: null,
     })
   })
 
@@ -285,6 +334,15 @@ test.describe('delay', () => {
   test('a second in which every request failed breaks it', () => {
     const v = verdictOf(delay(120), series(120, t => (inMinutes(5, 6)(t) ? { delay_s: 0, fail_share: 1 } : {})))
     expect(v.held).toBe(false)
+    expect(checkDetail(delay(120), v)).toBe('11:05 to 11:07. No request was answered')
+  })
+
+  test('a held check that forgave a minute nobody was answered in names the worst real delay, not 0 s', () => {
+    const v = verdictOf(delay(120), series(120, t => (inMinutes(5)(t) ? { delay_s: 0, fail_share: 1 } : t === toSeconds('12:04') ? { delay_s: 38 } : {})))
+    expect(v.held).toBe(true)
+    expect(v.worst_value).toBe(38)
+    expect(v.worst_at).toBe(toSeconds('12:04'))
+    expect(checkDetail(delay(120), v)).toBe('Worst 38 s behind, at 12:04')
   })
 })
 
@@ -323,7 +381,7 @@ test.describe('stored', () => {
     const v = verdictOf(stored(), samples, { totals: totals({ requests: 12400, lost: 16 }) })
     expect(v).toEqual({
       id: 'c', held: false, worst_at: toSeconds('11:30') + 30, worst_value: 16,
-      from: toSeconds('11:30'), to: toSeconds('11:31'), of: 12400,
+      from: toSeconds('11:30'), to: toSeconds('11:31') + 10, of: 12400,
     })
   })
 
@@ -334,7 +392,7 @@ test.describe('stored', () => {
     expect(v.worst_value).toBe(0)
     expect(v.worst_at).toBe(START + 40 * 60)
     expect(v.from).toBe(START + 40 * 60)
-    expect(v.to).toBe(START + 40 * 60 + 50)
+    expect(v.to).toBe(START + 41 * 60)
     expect(verdictOf(stored({ max_share: 0.1 }), refused, { totals: totals({ requests: 12400 }) }).held).toBe(true)
     expect(verdictOf(stored({ max_share: 0.04 }), refused, { totals: totals({ requests: 12400 }) }).held).toBe(false)
     const exactly = series(120, () => ({ fail_share: 0.01 }))
@@ -352,7 +410,7 @@ test.describe('stored', () => {
     expect(v.held).toBe(false)
     expect(v.worst_value).toBe(3)
     expect(v.from).toBe(toSeconds('11:31'))
-    expect(v.to).toBe(toSeconds('11:31'))
+    expect(v.to).toBe(toSeconds('11:31') + 10)
     // 12 samples of 1,000 writes (one of 40) in the span: 11,040 writes.
     expect(v.of).toBe(11 * 1000 + 40)
     const small = series(120, t => (t === toSeconds('11:31') ? { lost: 30, requests: 4 } : { requests: 0 }))
@@ -377,7 +435,7 @@ test.describe('duplicates', () => {
     const v = verdictOf(duplicates(), samples, { totals: totals({ repeats: 1840, duplicates: 6 }) })
     expect(v).toEqual({
       id: 'c', held: false, worst_at: toSeconds('12:10'), worst_value: 6,
-      from: toSeconds('12:10'), to: toSeconds('12:11'), of: 1840,
+      from: toSeconds('12:10'), to: toSeconds('12:11') + 10, of: 1840,
     })
   })
 
@@ -568,6 +626,14 @@ test.describe('runDay judges the checks', () => {
     expect(result.checks[2].held).toBe(true)
   })
 
+  test('a break that runs to the end of the day ends at the end of the window', () => {
+    const hot = scenario({ window: ['11:00', '12:00'], flows: [read('f', [['11:00', 100], ['11:30', 3000]])] })
+    const [fast] = runDay({ ...hot, checks: checks(1e6) }, plain()).checks
+    expect(fast.held).toBe(false)
+    expect(fast.to).toBe(toSeconds('12:00'))
+    expect(checkDetail(checks(1e6)[0], fast)).toMatch(/^\d\d:\d\d to 12:00\. Worst p99 /)
+  })
+
   test('a check during an event judges only the event: the spike hurts, the quiet event does not', () => {
     const sc = scenario({
       window: ['11:00', '12:00'],
@@ -585,7 +651,7 @@ test.describe('runDay judges the checks', () => {
     expect(quiet.held).toBe(true)
     expect(rush.held).toBe(false)
     expect(rush.from).toBeGreaterThanOrEqual(toSeconds('11:30'))
-    expect(rush.to).toBeLessThan(toSeconds('11:40'))
+    expect(rush.to).toBeLessThanOrEqual(toSeconds('11:40'))
   })
 
   test('stored breaks when a non-durable queue goes down with a backlog, from the second it did', () => {
@@ -899,7 +965,7 @@ test.describe('speed', () => {
       result = runDay(sc, design)
       took = Math.min(took, performance.now() - t0)
     }
-    console.log(`live-checks speed: 24 h, 21 parts, 3 flows: ${took.toFixed(0)} ms`)
+    test.info().annotations.push({ type: 'speed', description: `24 h, 21 parts, 3 flows: ${took.toFixed(0)} ms` })
     const last = result as RunResult
     expect(last.checks.length).toBe(5)
     expect(last.warnings).toEqual([])

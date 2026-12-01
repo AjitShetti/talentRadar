@@ -1,4 +1,4 @@
-import { clockOf, durationText, toSeconds } from './clock'
+import { SAMPLE_EVERY_S, clockOf, durationText, toSeconds } from './clock'
 import { DEFAULT_WARMUP_S, KILL_RESTART_S } from './retries'
 import type { Check, CheckVerdict, LiveEvent, LiveScenario, RunResult, Sample } from './types'
 
@@ -42,8 +42,15 @@ export type { Watch, WatchInputs } from './giveway'
  *  - **budget**: the cost, to the rupee, against `inr`; it breaks at one rupee over.
  *
  * `worst_at` is the sample of the worst value (the first, when two are as bad); for a count it is
- * the sample that lost or duplicated the most, and it is null when nothing happened. `from` and
- * `to` are the first and last sample that was breaking, null when the check held.
+ * the sample that lost or duplicated the most, and it is null when nothing happened. `from` is the
+ * start of the first sample that was breaking and `to` the end of the last (its second plus ten,
+ * and never past the end of the window, nor of the event's span for a check `during` one), so a
+ * break that runs until 13:12:00 reads "to 13:12". Both are null when the check held.
+ *
+ * The worst value of a latency or delay check is the worst of the seconds somebody was answered in.
+ * A second in which nobody was answered has no p99 of its own (it reads 0), so it is the worst only
+ * for a check that broke because of such seconds, whose row says "No request was answered"; a
+ * check that forgave them, or broke on slow minutes besides, names the worst real value.
  */
 
 /** Share of a flow's minutes that must be good: latency and delay forgive one minute in a hundred. */
@@ -78,25 +85,31 @@ function flowAt(s: Sample, id: string): FlowSample | undefined {
 }
 
 interface Scan {
-  /** The worst value and where; `null` when there was nothing to judge. */
+  /** The worst value of the seconds somebody was answered in, and where; `null` when there was none. */
   worst: number
   worstAt: number | null
-  /** The first and last sample that was over the limit. */
+  /** The first sample in which every request failed (only for a scan that looks for one). */
+  noAnswerAt: number | null
+  /** The first and last sample that was over the limit, or had no answer. */
   from: number | null
   to: number | null
   minutes: number
+  /** Minutes with a bad sample, whatever the reason; and those with one over the limit, which are bad without a second nobody was answered in. */
   badMinutes: number
+  overMinutes: number
 }
 
 /**
  * One measure of one flow over the rows. A row with no requests is skipped. `noAnswer` makes a
- * sample in which every request failed count as over, and the worst of all.
+ * sample in which every request failed count as over; its value (a p99 of 0, which means nothing)
+ * is left out of the worst, and `noAnswerAt` says where it was.
  */
 function scan(rows: Sample[], flow: string, read: (f: FlowSample) => number, limit: number, noAnswer: boolean): Scan {
-  const out: Scan = { worst: 0, worstAt: null, from: null, to: null, minutes: 0, badMinutes: 0 }
+  const out: Scan = { worst: 0, worstAt: null, noAnswerAt: null, from: null, to: null, minutes: 0, badMinutes: 0, overMinutes: 0 }
   let minute = -1
   let minuteBad = false
-  let worstRank = -Infinity
+  let minuteOver = false
+  let worstValue = -Infinity
   for (let i = 0; i < rows.length; i += 1) {
     const f = flowAt(rows[i], flow)
     if (f === undefined || !(f.rps > 0)) continue
@@ -104,37 +117,51 @@ function scan(rows: Sample[], flow: string, read: (f: FlowSample) => number, lim
     const m = Math.floor(t / 60)
     if (m !== minute) {
       if (minuteBad) out.badMinutes += 1
+      if (minuteOver) out.overMinutes += 1
       minute = m
       minuteBad = false
+      minuteOver = false
       out.minutes += 1
     }
     const value = read(f)
     const none = noAnswer && f.fail_share >= 1
-    if (none || value > limit) {
+    if (none) {
       minuteBad = true
+      if (out.noAnswerAt === null) out.noAnswerAt = t
+    } else {
+      if (value > limit) {
+        minuteBad = true
+        minuteOver = true
+      }
+      if (value > worstValue) {
+        worstValue = value
+        out.worst = value
+        out.worstAt = t
+      }
+    }
+    if (none || value > limit) {
       if (out.from === null) out.from = t
       out.to = t
     }
-    const rank = none ? Infinity : value
-    if (rank > worstRank) {
-      worstRank = rank
-      out.worst = value
-      out.worstAt = t
-    }
   }
   if (minuteBad) out.badMinutes += 1
+  if (minuteOver) out.overMinutes += 1
   return out
 }
 
 function seriesVerdict(check: Check, rows: Sample[], read: (f: FlowSample) => number, limit: number, noAnswer: boolean): CheckVerdict {
   const ofWindow = check.of_window ?? OF_WINDOW_DEFAULT[check.kind as keyof typeof OF_WINDOW_DEFAULT]
   const s = scan(rows, check.flow ?? '', read, limit, noAnswer)
-  const held = s.minutes === 0 || s.minutes - s.badMinutes >= ofWindow * s.minutes - SLACK
+  const holds = (bad: number): boolean => s.minutes === 0 || s.minutes - bad >= ofWindow * s.minutes - SLACK
+  const held = holds(s.badMinutes)
+  // It broke because of a second nobody was answered in when it would have held without them. Only
+  // then are they the worst; otherwise, and when they were forgiven, the worst is a real value.
+  const nobody = s.noAnswerAt !== null && (s.worstAt === null || (!held && holds(s.overMinutes)))
   return {
     id: check.id,
     held,
-    worst_at: s.worstAt,
-    worst_value: s.worst,
+    worst_at: nobody ? s.noAnswerAt : s.worstAt,
+    worst_value: nobody ? 0 : s.worst,
     from: held ? null : s.from,
     to: held ? null : s.to,
     of: null,
@@ -221,6 +248,7 @@ export function judge(
   spans?: Record<string, Span>,
 ): CheckVerdict[] {
   const warmup = scenario.cache_warmup_s ?? DEFAULT_WARMUP_S
+  const windowEnd = toSeconds(scenario.window[1])
   return scenario.checks.map(check => {
     if (check.kind === 'budget') {
       const cost = Math.round(costInr)
@@ -230,6 +258,7 @@ export function judge(
     }
     let rows = samples
     let whole = true
+    let end = windowEnd
     if (check.during !== undefined) {
       whole = false
       let span: Span | null = spans !== undefined && own(spans, check.during) ? spans[check.during] : null
@@ -239,16 +268,23 @@ export function judge(
       }
       const [from, to] = span
       rows = samples.filter(s => s.t >= from && s.t < to)
+      end = Math.min(end, to)
     }
-    switch (check.kind) {
-      case 'latency': return seriesVerdict(check, rows, f => f.p99_ms, check.p99_ms ?? Infinity, true)
-      case 'delay': return seriesVerdict(check, rows, f => f.delay_s, check.within_s ?? Infinity, true)
-      case 'errors': return seriesVerdict(check, rows, f => f.fail_share, check.max_share ?? 1, false)
-      case 'fresh': return seriesVerdict(check, rows, f => f.stale_share, check.max_share ?? 1, false)
-      case 'stored': return storedVerdict(check, rows, whole, totals)
-      default: return duplicatesVerdict(check, rows, whole, totals)
-    }
+    const v = judgeRows(check, rows, whole, totals)
+    // `to` is where the last breaking sample ends, not where it starts.
+    return v.to === null ? v : { ...v, to: Math.min(v.to + SAMPLE_EVERY_S, end) }
   })
+}
+
+function judgeRows(check: Check, rows: Sample[], whole: boolean, totals: RunResult['totals']): CheckVerdict {
+  switch (check.kind) {
+    case 'latency': return seriesVerdict(check, rows, f => f.p99_ms, check.p99_ms ?? Infinity, true)
+    case 'delay': return seriesVerdict(check, rows, f => f.delay_s, check.within_s ?? Infinity, true)
+    case 'errors': return seriesVerdict(check, rows, f => f.fail_share, check.max_share ?? 1, false)
+    case 'fresh': return seriesVerdict(check, rows, f => f.stale_share, check.max_share ?? 1, false)
+    case 'stored': return storedVerdict(check, rows, whole, totals)
+    default: return duplicatesVerdict(check, rows, whole, totals)
+  }
 }
 
 // ----------------------------------------------------------------------------------------- text
