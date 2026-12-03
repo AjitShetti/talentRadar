@@ -4,7 +4,7 @@ import { ENGINE_VERSION, TAIL_FACTOR, cacheHitRate, congestion, flowRateAt, runD
 import { buildPlan } from '../lib/live/plan'
 import { replicaDatabases, routes } from '../lib/live/route'
 import type { DesignGraph, RouteStep, RunResult, Sample } from '../lib/live/types'
-import { at, graph, notFinite, parts, peak, plain, read, scenario, top, walk, write } from './live-test-kit'
+import { at, graph, liveEvent, notFinite, parts, peak, plain, read, scenario, top, walk, write } from './live-test-kit'
 
 /**
  * Routes (spec 6.2) and the engine's step model (spec 6.3, 8) run on `lib/live/` itself, with
@@ -555,6 +555,42 @@ test.describe('runDay: the step model', () => {
     const slope = (faster.samples[180].parts['c-q'].backlog - faster.samples[120].parts['c-q'].backlog) / 600
     expect(100 - slope).toBeGreaterThan(15)
     expect(100 - slope).toBeLessThanOrEqual(16)
+  })
+
+  test('a sample says how much a part could do that second: its healthy instances, less what the in-flight limit takes', () => {
+    // Three servers, one killed from 11:30 for 120 s: the sample counts the two that can answer.
+    const killed = scenario({
+      flows: [read('f', [['11:00', 100]])],
+      events: [liveEvent({ id: 'k', at: '11:30', kind: 'kill', target: 'service' })],
+    })
+    const run = runDay(killed, plain({ instances: 3 }))
+    expect(at(run, '11:10').parts['b-svc'].speed).toBeCloseTo(3, 9)
+    expect(at(run, '11:31').parts['b-svc'].speed).toBeCloseTo(2, 9)
+    expect(at(run, '11:33').parts['b-svc'].speed).toBeCloseTo(3, 9)
+    // A part nothing can answer from has none.
+    const down = scenario({
+      flows: [read('f', [['11:00', 100]])],
+      events: [liveEvent({ id: 'out', at: '11:30', kind: 'db_down', for_s: 300 })],
+    })
+    expect(at(runDay(down, plain({ instances: 3 })), '11:31').parts['c-db'].speed).toBe(0)
+    expect(at(runDay(down, plain({ instances: 3 })), '11:10').parts['c-db'].speed).toBe(1)
+    // Workers that wait on a 2-second outside service hold a job each for two seconds: 2 x 8 / 2.02 of
+    // the 50 a second a worker takes, a sixth of two workers, not two.
+    const slow = graph(
+      [
+        ['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue', { max_backlog: 10000000 }], ['d-w', 'worker'],
+        ['e-pay', 'outside', {}, { outside: 'slowpay' }],
+      ],
+      [['a-users', 'b-svc'], ['b-svc', 'c-q'], ['c-q', 'd-w'], ['d-w', 'e-pay']],
+    )
+    const waiting = scenario({
+      outside: [{ id: 'slowpay', label: 'Slowpay', takes: ['writes'], capacity: 400, latency_ms: 2000 }],
+      flows: [write('w', [['11:00', 100]])],
+    })
+    const worker = at(runDay(waiting, slow), '11:30').parts['d-w']
+    expect(worker.instances).toBe(2)
+    expect(worker.speed).toBeGreaterThan(0.12)
+    expect(worker.speed).toBeLessThan(0.2)
   })
 
   test('a rate limiter passes its limit times the callers and drops the rest; a flow with no callers passes whole', () => {

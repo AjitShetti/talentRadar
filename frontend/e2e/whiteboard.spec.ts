@@ -226,7 +226,7 @@ test.describe('Live day', () => {
     await openLive(page, { design: { ...LIVE_PAGE, answer: answerOf(drawingOf(REFERENCE), run) } })
     const section = page.locator('.pr-section').filter({ has: page.getByRole('heading', { name: 'Live day' }) })
     await expect(section).toContainText('Run 3 · 16:42')
-    await expect(section).toContainText('This run was of an earlier drawing.')
+    await expect(section).toContainText('This run was of an earlier drawing or an earlier version of the day.')
     await expect(section.locator('.lv-held')).toContainText('4')
     await expect(section.locator('.lv-held')).toContainText('of 5')
     await expect(section).toContainText('Status worker at 12:24')
@@ -247,10 +247,10 @@ test.describe('Live day', () => {
     const section = page.locator('.pr-section').filter({ has: page.getByRole('heading', { name: 'Live day' }) })
     await expect(section).toContainText('Run 2 · 16:42')
     await expect(section).toContainText('Nothing gave way.')
-    await expect(section).not.toContainText('This run was of an earlier drawing.')
+    await expect(section).not.toContainText('This run was of an earlier drawing or an earlier version of the day.')
     // A part dropped on the board makes it a different drawing, and the run on the screen is of the old one.
     await page.getByRole('group', { name: 'Parts' }).getByRole('button', { name: 'Cache', exact: true }).click()
-    await expect(section).toContainText('This run was of an earlier drawing.')
+    await expect(section).toContainText('This run was of an earlier drawing or an earlier version of the day.')
   })
 
   test('a drawing with no Users says only to add them', async ({ page, errors: _errors }) => {
@@ -262,6 +262,21 @@ test.describe('Live day', () => {
     await expect(page.getByRole('heading', { name: 'Live day' })).toBeVisible()
   })
 
+  test('pressing the button of a missing part twice drops it once', async ({ page, errors: _errors }) => {
+    const parts = REFERENCE.parts.filter(part => part.kind !== 'users')
+    const calls = REFERENCE.calls.filter(([from]) => from !== 'users')
+    const seen = await openLive(page, { design: { ...LIVE_PAGE, answer: answerOf(drawingOf({ parts, calls })) } })
+    const bar = page.getByRole('group', { name: 'Parts' })
+    await bar.getByRole('button', { name: 'Users', exact: true }).dblclick()
+    // Go live saves the drawing before it runs, so what it saved is what the board held.
+    await page.getByRole('button', { name: 'Go live' }).click()
+    await expect.poll(() => seen.filter(call => call.path === 'answer').length).toBeGreaterThan(0)
+    const saved = seen.filter(call => call.path === 'answer').pop()!.body as { elements: { isDeleted?: boolean; customData?: { tr?: { kind: string } } }[] }
+    expect(saved.elements.filter(element => element.customData?.tr?.kind === 'users' && element.isDeleted !== true)).toHaveLength(1)
+    // It landed, so the bar no longer offers it.
+    await expect(bar.getByRole('button', { name: 'Users', exact: true })).toHaveCount(0)
+  })
+
   test('a run that could not be saved stays on the screen and says so', async ({ page, errors: _errors }) => {
     await openLive(page, { design: { ...LIVE_PAGE, answer: answerOf(drawingOf(REFERENCE)) }, onRun: route => json(route, 500, { detail: 'Try again.' }) })
     await page.getByRole('button', { name: 'Go live' }).click()
@@ -269,6 +284,13 @@ test.describe('Live day', () => {
     await expect(page.getByRole('heading', { name: 'Live day' })).toBeVisible()
     await expect(page.locator('.lv-checks > li')).toHaveCount(CHECK_IDS.length)
     await expect(page.getByRole('button', { name: 'Run again' })).toBeEnabled()
+    // Only the server counts runs: one it did not keep has no number, so a second would not be "Run 2".
+    const head = page.locator('.pr-section-head').filter({ hasText: 'Live day' })
+    await expect(head).toContainText(/Run · \d\d:\d\d/)
+    await expect(head).not.toContainText(/Run \d/)
+    await page.getByRole('button', { name: 'Run again' }).click()
+    await expect(page.locator('.form-error').filter({ hasText: 'This run was not saved' })).toBeVisible()
+    await expect(head).not.toContainText(/Run \d/)
   })
 
   test('a read-only answer runs and shows, with its settings in the table, and never posts', async ({ page, errors: _errors }) => {
@@ -281,6 +303,10 @@ test.describe('Live day', () => {
     await expect(table.getByRole('row').filter({ hasText: 'Orders API' })).toContainText('×2, autoscale to 8, timeout 2000 ms, retries 0, dedupe on')
     await expect(table.getByRole('row').filter({ hasText: 'Orders DB' })).toContainText('size M')
     expect(seen.filter(call => call.path === 'run')).toEqual([])
+    // A run nobody kept has no number.
+    const head = page.locator('.pr-section-head').filter({ hasText: 'Live day' })
+    await expect(head).toContainText(/Run · \d\d:\d\d/)
+    await expect(head).not.toContainText(/Run \d/)
   })
 
   test('a run draws its charts, which the checks describe in words', async ({ page, errors: _errors }) => {

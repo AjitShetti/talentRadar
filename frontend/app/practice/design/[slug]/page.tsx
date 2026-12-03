@@ -62,8 +62,12 @@ const DesignBoard = dynamic<DesignBoardProps>(() => {
   return import('@/components/practice/DesignBoard').catch(() => ({ default: BoardMissing as ComponentType<DesignBoardProps> }))
 }, { ssr: false, loading: () => <div className="loading-state">Loading the whiteboard…</div> })
 
-/** A run made on this page: what it came to, the design it ran, and the number and time it carries. */
-type Ran = { id: number; result: RunResult; design: DesignGraph; key: string; index: number; at: string }
+/**
+ * A run made on this page: what it came to, the design it ran, and the number and time it carries.
+ * `index` is the server's count and no other: `null` for a run it did not keep (read-only, or a post
+ * that did not go), which a number from here would make wrong the moment the next one is kept.
+ */
+type Ran = { id: number; result: RunResult; design: DesignGraph; key: string; index: number | null; at: string }
 
 /** The scenario a problem carries, or `null` for one with none or one the page cannot read: such a problem looks as it did before Live day. */
 function liveScenarioOf(page: DesignPage): LiveScenario | null {
@@ -119,7 +123,6 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
   // The save that is on its way, so that a run pressed right after an autosave began waits for it.
   const inflight = useRef<Promise<boolean> | null>(null)
   // How many runs the answer has had, as the server counts them; this page adds its own to it.
-  const runCount = useRef(0)
   // Each run made here has its own, so that its charts draw once whatever number the server then gives it.
   const runId = useRef(0)
   // The drawing as the page opened with it, which a run the server kept is a run of unless it has changed since.
@@ -205,7 +208,6 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
       setSavedAt(next.answer?.saved_at ?? null)
       const opened = liveScenarioOf(next)
       openedKey.current = opened === null ? '' : designKey(readDesign(latest.current.elements, opened))
-      runCount.current = next.answer?.live_run?.runs ?? 0
       setStoredRun(next.answer?.live_run ?? null)
       setPage(next)
     }).catch(err => {
@@ -281,9 +283,8 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
       return
     }
     if (!live.current) return
-    runCount.current += 1
     runId.current += 1
-    const made: Ran = { id: runId.current, result, design, key: designKey(design), index: runCount.current, at: new Date().toISOString() }
+    const made: Ran = { id: runId.current, result, design, key: designKey(design), index: null, at: new Date().toISOString() }
     setRan(made)
     setRunning(false)
     if (readOnly) return
@@ -293,7 +294,6 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
       if (!(await saving)) throw new Error('The drawing was not saved.')
       const kept = await api.practice.run(slug, toRunSummary(result, scenario))
       if (!live.current) return
-      runCount.current = kept.runs
       setStoredRun(kept)
       setRan({ ...made, index: kept.runs, at: kept.at })
     } catch (err) {
@@ -367,7 +367,7 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
           : boardFailed
             ? <p className="form-error" role="alert">The whiteboard could not load. Reload the page to try again; your reasoning below still saves.</p>
             : <>
-              {scenario !== null && <LiveParts scenario={scenario} board={board} selected={selected} readOnly={readOnly} revision={revision} />}
+              {scenario !== null && <LiveParts scenario={scenario} board={board} selected={selected} readOnly={readOnly} />}
               <p className="pr-help">{scenario !== null ? 'Arrows go from the caller to what it calls. Feedback reads labels and arrows, not freehand drawing.' : 'Feedback reads your labels and arrows, not freehand drawing.'}</p>
               <div className="pr-whiteboard">
                 <DesignBoard key={page.day} elements={answer?.elements ?? []} readOnly={readOnly} onChange={onBoardChange.current} onLoadFailed={onBoardFailed.current} onReady={setBoard} onSelect={setSelected} />
@@ -411,7 +411,7 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
         result={ran === null ? null : ran.result}
         design={ran === null ? drawing : ran.design}
         stored={storedRun}
-        runIndex={ran !== null ? ran.index : storedRun !== null ? storedRun.runs : 0}
+        runIndex={ran !== null ? ran.index : storedRun !== null ? storedRun.runs : null}
         runId={ran !== null ? ran.id : 0}
         at={ran !== null ? ran.at : storedRun !== null ? storedRun.at : null}
         earlier={earlier}

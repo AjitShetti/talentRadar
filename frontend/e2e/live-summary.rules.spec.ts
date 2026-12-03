@@ -299,11 +299,15 @@ test.describe('toRunSummary cleans what the engine states', () => {
     expect(Object.is(summary.cost_inr, 0)).toBe(true)
   })
 
-  test('no part gave way is an explicit null, and a part id too long for the server is not sent', () => {
+  test('no part gave way is an explicit null, and a part id too long for the server makes no summary, never a "nothing gave way"', () => {
     const { scenario, result } = base()
     expect(toRunSummary({ ...result, first_to_give_way: null }, scenario).first_to_give_way).toBeNull()
-    const long = toRunSummary({ ...result, first_to_give_way: { part: 'x'.repeat(201), reason: 'down', at: 5 } }, scenario)
-    expect(long.first_to_give_way).toBeNull()
+    // A null here would tell the model nothing gave way, when something did: the run is not posted.
+    expect(() => toRunSummary({ ...result, first_to_give_way: { part: 'x'.repeat(201), reason: 'down', at: 5 } }, scenario)).toThrow(RangeError)
+    // Counted in code points, as pydantic counts: 200 astral characters are 400 UTF-16 units and fit.
+    const grin = '\u{1F600}'
+    expect(() => toRunSummary({ ...result, first_to_give_way: { part: grin.repeat(201), reason: 'down', at: 5 } }, scenario)).toThrow(RangeError)
+    expect(toRunSummary({ ...result, first_to_give_way: { part: grin.repeat(200), reason: 'down', at: 5 } }, scenario).first_to_give_way?.element_id).toBe(grin.repeat(200))
     const edge = toRunSummary({ ...result, first_to_give_way: { part: 'x'.repeat(200), reason: 'down', at: 5 } }, scenario)
     expect(edge.first_to_give_way).toEqual({ element_id: 'x'.repeat(200), reason: 'down', at: 5 })
   })

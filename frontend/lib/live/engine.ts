@@ -247,6 +247,8 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
   const instances = new Float64Array(P)
   for (let p = 0; p < P; p += 1) instances[p] = model[p].instances
   const util = new Float64Array(P)
+  // What each part could do in the second, for the sample: `speedOf`'s, or none when nothing could answer.
+  const speedNow = new Float64Array(P)
   const writeUtil = new Float64Array(P)
   const wait = new Float64Array(P)
   const service = new Float64Array(P)
@@ -436,6 +438,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       util[p] = 0
       writeUtil[p] = 0
       wait[p] = 0
+      speedNow[p] = healthyOf(p)
       return
     }
     const worker = isWorker[p] === 1
@@ -463,6 +466,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       util[p] = 0
       writeUtil[p] = 0
       wait[p] = 0
+      speedNow[p] = 0
       return
     }
     for (let i = first; i < last; i += 1) inFlow[pfList[i]] = 0
@@ -500,6 +504,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       }
     }
     const speed = speedOf(p, worker && instances[p] - dead <= 0)
+    speedNow[p] = speed
     const keep = keeps[p] === 1
     let load = 0
     let writes = 0
@@ -605,7 +610,7 @@ export function runDay(given: LiveScenario, design: DesignGraph): RunResult {
       }
       const sampleParts: Sample['parts'] = {}
       for (let p = 0; p < P; p += 1) {
-        sampleParts[partIds[p]] = { util: util[p], backlog: backlogOf(p), instances: healthyOf(p) }
+        sampleParts[partIds[p]] = { util: util[p], backlog: backlogOf(p), instances: healthyOf(p), speed: speedNow[p] }
       }
       samples.push({ t, flows: sampleFlows, parts: sampleParts })
     }

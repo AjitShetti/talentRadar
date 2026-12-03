@@ -13,7 +13,7 @@ import {
   PART_HEIGHT, PART_WIDTH, asPart, clearSpot, isPlainShape, missingParts, partFor, partSkeleton,
   sameKnobs, startingParts, withKnobs,
 } from '@/lib/live/board'
-import type { PartView } from '@/lib/live/board'
+import type { PartView, StartingPart } from '@/lib/live/board'
 import { inNumber } from '@/lib/live/checks'
 import { DB_SIZES, KNOBS, PART_KINDS_ON_BAR, PART_LABEL, clampKnobs } from '@/lib/live/parts'
 import type { DbSize, KnobSpec } from '@/lib/live/parts'
@@ -31,6 +31,8 @@ import type { Knobs, LiveScenario, PartKind } from '@/lib/live/types'
  *  - A number is committed, clamped, when the field loses focus or Enter is pressed, and not on
  *    every key: a half-typed "2" of "2000" is not a timeout, and each change is a step of undo.
  *    While typing the field shows what was typed; Escape puts the stored value back.
+ *  - A missing part (Users, an outside service) is dropped once however fast the button is pressed:
+ *    a second press while the first is landing, or after it has, finds the part there and does nothing.
  *  - A read-only answer shows the settings, disabled, and no bar.
  */
 
@@ -41,8 +43,6 @@ type Props = {
   /** The ids of the selected shapes, sorted. */
   selected: string[]
   readOnly: boolean
-  /** Changes whenever the drawing does, so a change made on the board (undo, a rename) is read again. */
-  revision?: number
 }
 
 type Setting = number | boolean | string | null
@@ -77,7 +77,10 @@ export default function LiveParts({ scenario, board, selected, readOnly }: Props
   const refresh = () => setTick(n => n + 1)
   const [settled, setSettled] = useState(false)
   const started = useRef(false)
+  /** The missing parts being dropped now, by outside service id or kind. */
+  const dropping = useRef(new Set<string>())
   const [kind, setKind] = useState<PartKind>('service')
+  const barLabel = useId()
 
   // Users and the outside services, placed once on a blank board nobody has drawn on.
   useEffect(() => {
@@ -88,7 +91,7 @@ export default function LiveParts({ scenario, board, selected, readOnly }: Props
       return
     }
     const middle = board.centre()
-    const skeletons = startingParts(scenario).flatMap(p =>
+    const skeletons = startingParts(scenario, board.width()).flatMap(p =>
       partSkeleton(p.kind, { x: middle.x + p.at.x, y: middle.y + p.at.y }, p.label, p.outside),
     )
     void put(board, skeletons).then(() => setSettled(true))
@@ -97,14 +100,28 @@ export default function LiveParts({ scenario, board, selected, readOnly }: Props
   const elements = board === null ? [] : board.elements()
 
   /** Drops a part at the middle of what is on screen, steps off whatever is there, and selects it. */
-  function drop(partKind: PartKind, label: string, outside?: string) {
+  async function drop(partKind: PartKind, label: string, outside?: string): Promise<void> {
     if (board === null || readOnly) return
     const middle = board.centre()
     const at = clearSpot({ x: middle.x - PART_WIDTH / 2, y: middle.y - PART_HEIGHT / 2 }, board.elements())
-    void put(board, partSkeleton(partKind, at, label, outside)).then(id => {
-      if (id !== null) board.select(id)
+    const id = await put(board, partSkeleton(partKind, at, label, outside))
+    if (id !== null) board.select(id)
+    refresh()
+  }
+
+  /**
+   * Drops Users or an outside service the board lacks. The board is read again at the press, because
+   * the bar was drawn from an earlier read; a part already on it, or already on its way, is not added again.
+   */
+  function dropMissing(p: StartingPart) {
+    const key = p.outside ?? p.kind
+    if (board === null || readOnly || dropping.current.has(key)) return
+    if (!missingParts(scenario, board.elements()).some(m => (m.outside ?? m.kind) === key)) {
       refresh()
-    })
+      return
+    }
+    dropping.current.add(key)
+    void drop(p.kind, p.label, p.outside).finally(() => dropping.current.delete(key))
   }
 
   const one = selected.length === 1 ? selected[0] : null
@@ -130,15 +147,15 @@ export default function LiveParts({ scenario, board, selected, readOnly }: Props
 
   return <>
     {!readOnly && <div>
-      <div className="pr-label">Parts</div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Parts">
+      <div className="pr-label" id={barLabel}>Parts</div>
+      <div className="flex flex-wrap gap-2" role="group" aria-labelledby={barLabel}>
         {missing.map(p => <Button
           key={p.outside ?? p.kind}
           type="button"
           variant="secondary"
           size="sm"
           disabled={board === null}
-          onClick={() => drop(p.kind, p.label, p.outside)}
+          onClick={() => dropMissing(p)}
         >{p.label}</Button>)}
         {PART_KINDS_ON_BAR.map(k => <Button
           key={k}
@@ -146,7 +163,7 @@ export default function LiveParts({ scenario, board, selected, readOnly }: Props
           variant="secondary"
           size="sm"
           disabled={board === null}
-          onClick={() => drop(k, PART_LABEL[k])}
+          onClick={() => void drop(k, PART_LABEL[k])}
         >{PART_LABEL[k]}</Button>)}
       </div>
     </div>}

@@ -5,6 +5,7 @@ import {
   asPart,
   clearSpot,
   isPlainShape,
+  isSceneElement,
   missingParts,
   partData,
   partFor,
@@ -234,11 +235,59 @@ test('startingParts stacks the outside services without touching, and centres Us
   expect(users.at.y + PART_HEIGHT / 2, 'Users sit at the middle of the stack').toBeCloseTo((first.at.y + second.at.y + PART_HEIGHT) / 2, 6)
 })
 
+test('on a narrow board Users and the outside services are placed inside the visible width', () => {
+  // `width` is what is on screen, in the board's own units, centred on the point `at` is measured from.
+  for (const width of [320, 375, 480, 600, 699]) {
+    const half = width / 2
+    for (const placed of [startingParts(SCENARIO, width), startingParts(NO_OUTSIDE, width)]) {
+      for (const p of placed) {
+        expect(p.at.x, `${p.label} starts on screen at ${width}`).toBeGreaterThanOrEqual(-half)
+        expect(p.at.x + PART_WIDTH, `${p.label} ends on screen at ${width}`).toBeLessThanOrEqual(half)
+      }
+    }
+    // Users still sit to the left of the outside services and do not cover them.
+    const [users, outside] = startingParts(SCENARIO, width)
+    expect(users.at.x + PART_WIDTH, `Users end before ${outside.label} at ${width}`).toBeLessThanOrEqual(outside.at.x)
+  }
+})
+
+test('a board of 700 or more, or of a width nobody knows, places the parts as it always did', () => {
+  const wide = startingParts(SCENARIO)
+  for (const width of [700, 1280, Infinity, Number.NaN, 0, -5]) {
+    expect(startingParts(SCENARIO, width), `width ${width}`).toEqual(wide)
+  }
+  expect(wide[0].at.x).toBe(-300)
+})
+
+test('the narrower the board the nearer the middle the parts sit, and never past the middle or each other', () => {
+  const at = (width: number) => startingParts(SCENARIO, width).map(p => p.at.x)
+  const [users699, outside699] = at(699)
+  const [users400, outside400] = at(400)
+  expect(users400).toBeGreaterThan(users699)
+  expect(outside400).toBeLessThan(outside699)
+  // Too narrow for both to be whole on screen: they stop at touching rather than crossing.
+  const [usersTiny, outsideTiny] = at(200)
+  expect(usersTiny + PART_WIDTH).toBeLessThanOrEqual(outsideTiny)
+})
+
 test('startingParts has only Users when the problem names no outside service', () => {
   const placed = startingParts(NO_OUTSIDE)
   expect(placed).toHaveLength(1)
   expect(placed[0]).toMatchObject({ kind: 'users', label: 'Users' })
   expect(placed[0].at.y + PART_HEIGHT / 2).toBe(0)
+})
+
+test('an element the board will take has a text id, a type and a number for a version', () => {
+  const ok = { id: 'a', type: 'rectangle', version: 3 }
+  expect(isSceneElement(ok)).toBe(true)
+  expect(isSceneElement({ ...ok, version: 0 })).toBe(true)
+  // The board adds up versions to tell an edit from a pan: a missing or non-numeric one makes the sum NaN and every pan a save.
+  for (const bad of [
+    { id: 'a', type: 'rectangle' }, { ...ok, version: '3' }, { ...ok, version: Number.NaN }, { ...ok, version: Infinity },
+    { ...ok, id: '' }, { ...ok, id: 4 }, { ...ok, type: undefined }, { ...ok, type: 7 }, null, undefined, 'a', 3, [ok],
+  ]) {
+    expect(isSceneElement(bad), JSON.stringify(bad)).toBe(false)
+  }
 })
 
 test('startingParts ignores an outside entry that is not one', () => {

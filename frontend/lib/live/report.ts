@@ -188,20 +188,30 @@ const REASON_TEXT: Record<GiveWayReason, string> = {
   retry_storm: 'saturated by retries. Over half of what it was asked was a retry.',
 }
 
+/** The same reasons when every check held: what came closest, said with no failure in it. */
+const CLOSEST_TEXT: Record<GiveWayReason, string> = {
+  saturated: 'saturated.',
+  down: 'down.',
+  outside_down: 'down.',
+  retry_storm: 'saturated by retries.',
+}
+
 /** The line about the first part to give way, in three pieces so that the middle can be set in bold. */
 export type WayText = { lead: string; strong: string; tail: string; planned: boolean }
 
 /**
  * "First to give way: **Status worker at 12:24**, saturated. More arrived than it could take." A part
  * that was down for an outage the day plans is said plainly and not as a failure: "**Orders DB was
- * down at 12:30**. The day plans that outage."
+ * down at 12:30**. The day plans that outage." When every check held (`allHeld`) nothing failed, so
+ * the part is the one that came closest: "Closest to giving way: **Status worker at 12:24**, saturated."
  */
-export function wayText(way: Way | null, scenario: LiveScenario, design: DesignGraph | null): WayText {
+export function wayText(way: Way | null, scenario: LiveScenario, design: DesignGraph | null, allHeld = false): WayText {
   if (way === null) return { lead: '', strong: '', tail: 'Nothing gave way.', planned: false }
   const part = design === null ? undefined : design.parts.filter(p => p.id === way.id)[0]
   const planned = (way.reason === 'down' || way.reason === 'outside_down') && part !== undefined
     && plannedOutage(scenario, part, way.at) !== null
   if (planned) return { lead: '', strong: `${way.label} was down at ${clockOf(way.at)}`, tail: '. The day plans that outage.', planned: true }
+  if (allHeld) return { lead: 'Closest to giving way: ', strong: `${way.label} at ${clockOf(way.at)}`, tail: `, ${CLOSEST_TEXT[way.reason]}`, planned: false }
   return { lead: 'First to give way: ', strong: `${way.label} at ${clockOf(way.at)}`, tail: `, ${REASON_TEXT[way.reason]}`, planned: false }
 }
 
@@ -521,9 +531,16 @@ export function buildCharts(result: RunResult, design: DesignGraph, scenario: Li
     let top = niceScale(busiest.peak * 1.1)
     if (drainer !== null) {
       const each = perInstance(drainer, busiest.op)
+      // What the engine said the part could do that second (its healthy instances, less what the in-flight
+      // limit of a slow outside service or a `slow` event takes), over what one request of the flow costs it.
+      const flow = scenario.flows.filter(f => f.id === busiest.id)[0]
+      const weight = flow === undefined || flow.work === undefined ? 1 : flow.work[drainer.kind]
+      const work = typeof weight === 'number' && weight > 0 ? weight : 1
       const can = series(result, sample => {
         const p = partAt(sample, drainer.id)
-        return p === null ? null : p.instances * each
+        if (p === null) return null
+        const speed = Number.isFinite(p.speed) ? p.speed : p.instances
+        return (speed * each) / work
       })
       const least = Math.min.apply(null, can.values.length > 0 ? can.values : [0])
       // Out of view is said in words: a dotted line that never comes into the chart would explain nothing.

@@ -30,8 +30,8 @@ type Props = {
   result: RunResult | null
   design: DesignGraph
   stored: LiveRun | null
-  /** The number of the run, as "Run 3". */
-  runIndex: number
+  /** The number of the run, as "Run 3": the server's count, `null` for a run it did not keep, which says "Run". */
+  runIndex: number | null
   /** What tells this run from the last one made on the page: a new one draws its charts again. */
   runId: number
   /** When it was run, as an ISO time; shown in IST. */
@@ -42,14 +42,14 @@ type Props = {
 export default function LiveResult({ scenario, mustHandle, result, design, stored, runIndex, runId, at, earlier }: Props) {
   const shown = result !== null ? shownRun(result, scenario, design) : stored !== null ? shownStored(stored, scenario) : null
   if (shown === null) return null
-  const way = wayText(shown.way, scenario, design)
+  const way = wayText(shown.way, scenario, design, shown.held === shown.total)
   const untested = untestedLines(scenario, mustHandle)
   const rows = result === null ? [] : partRows(result, design, scenario)
   const over = shown.budget !== null && shown.cost > shown.budget
 
   return <section className="pr-section lv-result">
-    <div className="pr-section-head"><h2>Live day</h2><span>Run {runIndex}{at ? ` · ${clock(at)}` : ''}</span></div>
-    {earlier && <p className="lv-earlier">This run was of an earlier drawing. Feedback will not read it.</p>}
+    <div className="pr-section-head"><h2>Live day</h2><span>{runIndex === null ? 'Run' : `Run ${runIndex}`}{at ? ` · ${clock(at)}` : ''}</span></div>
+    {earlier && <p className="lv-earlier">This run was of an earlier drawing or an earlier version of the day. Feedback will not read it.</p>}
 
     <div className="lv-summary">
       <div className="lv-held"><strong>{shown.held}<small> of {shown.total}</small></strong><span>checks held</span></div>

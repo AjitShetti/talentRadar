@@ -182,8 +182,14 @@ export type Sample = {
       duplicates: number
     }
   >
-  /** `instances` are the ones that can answer in that second: none when the part is down, one fewer while one is dead. */
-  parts: Record<string, { util: number; backlog: number; instances: number }>
+  /**
+   * `instances` are the ones that can answer in that second: none when the part is down, one fewer while one is dead.
+   * `speed` is how many instances' worth of its catalogue rate the part could do: those instances, less what a
+   * service's or a worker's in-flight limit takes while its requests are held for long (a slow outside service
+   * behind it, a `slow` event). Nothing can be done by a part that is down, so its speed is 0. Output only: what
+   * the engine divided the load by that second, and no verdict reads it.
+   */
+  parts: Record<string, { util: number; backlog: number; instances: number; speed: number }>
 }
 
 /**

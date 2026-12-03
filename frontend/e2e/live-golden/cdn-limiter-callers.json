@@ -1,9 +1,9 @@
 {
   "case": "cdn-limiter-callers",
   "samples": 360,
-  "sha256": "c7fbd12b0d19f149ac96393c97f59a9cf63327f421d22f255ca7526a8968b08f",
+  "sha256": "9ac235d497583f846fd5c0cb30fb02e5a0e75a66f44f82bec5c8e09e50695ac3",
   "fields": {
-    "samples": "12c7c332a2bce8da8cd58a168b860c6c01038fbd36e5b33a9fc873987a176323",
+    "samples": "cd4bf601fcceb0cbae8cd6303d631cbb96e66b36fae1b2367c2566a5f1ed2135",
     "budget_inr": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
     "checks": "1b25c7b0afd12cc25c86bdc2ea5e90986ad4bdca79ccfc93dda8a1824d00964b",
     "cost_inr": "b9d87025b8c6267d6f652ea63283ccab1b22e2ee72ff68969ae870dba432946a",
@@ -16,6 +16,6 @@
     "warnings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
   },
   "hours": [
-    "12c7c332a2bce8da8cd58a168b860c6c01038fbd36e5b33a9fc873987a176323"
+    "cd4bf601fcceb0cbae8cd6303d631cbb96e66b36fae1b2367c2566a5f1ed2135"
   ]
 }

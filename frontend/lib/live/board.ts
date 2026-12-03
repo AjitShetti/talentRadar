@@ -34,6 +34,10 @@ const REACH = 24
 
 /** From the middle of the board to the outer edge of the boxes of Users and of an outside service. */
 const EDGE = 300
+/** A board narrower than this, in its own units, gets Users and the outside services placed to fit it. */
+const NARROW = 700
+/** What a placed box keeps clear of the edge of a narrow board. */
+const SCREEN_MARGIN = 16
 /** Between two outside services stacked at the right. */
 const STACK_GAP = 32
 
@@ -46,6 +50,19 @@ function isObject(value: unknown): value is Obj {
 /** An own key's value, or `undefined`: a saved drawing's prototype is not its settings. */
 function own(o: Obj, key: string): unknown {
   return Object.prototype.hasOwnProperty.call(o, key) ? o[key] : undefined
+}
+
+/**
+ * Whether the board will take `value` as an element of a drawing: a text id, a type, and a number for
+ * a version. The board adds the versions up to tell an edit from a pan, so one with no version, or a
+ * version that is not a number, would make the sum NaN and every pan a save.
+ */
+export function isSceneElement(value: unknown): boolean {
+  if (!isObject(value)) return false
+  const id = own(value, 'id')
+  const version = own(value, 'version')
+  return typeof id === 'string' && id !== '' && typeof own(value, 'type') === 'string'
+    && typeof version === 'number' && Number.isFinite(version)
 }
 
 function isLiveShape(element: unknown): element is Obj {
@@ -164,25 +181,35 @@ export type StartingPart = {
   at: { x: number; y: number }
 }
 
+/** From the middle of the board to the outer edge of the boxes, for a board `width` wide (units of the board). */
+function edgeFor(width: number | undefined): number {
+  if (width === undefined || !Number.isFinite(width) || width <= 0 || width >= NARROW) return EDGE
+  // Inside the visible width, and never so close that the two sides cross: at 320 they touch.
+  return Math.max(PART_WIDTH, Math.min(EDGE, width / 2 - SCREEN_MARGIN))
+}
+
 /**
  * Users, and each outside service the problem names, with where they go on a blank board: Users
  * at the left edge, the outside services stacked at the right, Users level with the middle of the
- * stack. `at` is the top left of the box, from the middle of what is on screen.
+ * stack. `at` is the top left of the box, from the middle of what is on screen. `width` is how wide
+ * that is, in the board's own units; on a board under 700 the edges come in to keep both sides on
+ * screen (a phone), and an unknown or larger width places them as on a desktop.
  */
-export function startingParts(scenario: LiveScenario): StartingPart[] {
+export function startingParts(scenario: LiveScenario, width?: number): StartingPart[] {
   const named = Array.isArray(scenario.outside) ? scenario.outside : []
   const outsides = named.filter(o => isObject(o) && typeof o.id === 'string' && typeof o.label === 'string')
   const rows = Math.max(1, outsides.length)
   const top = -(rows * PART_HEIGHT + (rows - 1) * STACK_GAP) / 2
+  const edge = edgeFor(width)
   const parts: StartingPart[] = [
-    { kind: 'users', label: PART_LABEL.users, at: { x: -EDGE, y: -PART_HEIGHT / 2 } },
+    { kind: 'users', label: PART_LABEL.users, at: { x: -edge, y: -PART_HEIGHT / 2 } },
   ]
   outsides.forEach((o, i) => {
     parts.push({
       kind: 'outside',
       label: o.label,
       outside: o.id,
-      at: { x: EDGE - PART_WIDTH, y: top + i * (PART_HEIGHT + STACK_GAP) },
+      at: { x: edge - PART_WIDTH, y: top + i * (PART_HEIGHT + STACK_GAP) },
     })
   })
   return parts

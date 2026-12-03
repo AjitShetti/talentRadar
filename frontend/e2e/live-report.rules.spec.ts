@@ -206,6 +206,34 @@ test.describe('the line about the part that gave way', () => {
     expect(wayText(way, sc, plain()).planned).toBe(false)
   })
 
+  test('when every check held, the part that came closest is not said to have failed', () => {
+    const sc = scenario({ flows: [read('f', [['11:00', 1]])] })
+    const way = (reason: 'saturated' | 'down' | 'outside_down' | 'retry_storm') =>
+      ({ id: 'b-svc', label: 'Status worker', reason, at: toSeconds('12:24') })
+    const text = wayText(way('saturated'), sc, plain(), true)
+    expect(text).toEqual({ lead: 'Closest to giving way: ', strong: 'Status worker at 12:24', tail: ', saturated.', planned: false })
+    expect(`${text.lead}${text.strong}${text.tail}`).toBe('Closest to giving way: Status worker at 12:24, saturated.')
+    for (const reason of ['saturated', 'down', 'outside_down', 'retry_storm'] as const) {
+      const said = wayText(way(reason), sc, plain(), true)
+      expect(said.lead).toBe('Closest to giving way: ')
+      expect(said.tail).not.toMatch(/More arrived|Nothing was left|outside your design|Over half/)
+    }
+    // Any check that broke keeps the plain words, and the default is that something broke.
+    expect(wayText(way('saturated'), sc, plain(), false).tail).toBe(', saturated. More arrived than it could take.')
+    expect(wayText(way('saturated'), sc, plain()).lead).toBe('First to give way: ')
+    // A part down for an outage the day plans is said as before.
+    const outage = scenario({
+      window: ['11:00', '12:00'],
+      flows: [read('f', [['11:00', 100]])],
+      events: [liveEvent({ id: 'out', at: '11:30', kind: 'db_down', for_s: 300 })],
+    })
+    const db = plain({ instances: 4 })
+    const planned = wayText({ id: 'c-db', label: 'Orders DB', reason: 'down', at: toSeconds('11:30') }, outage, db, true)
+    expect(planned).toMatchObject({ planned: true, strong: 'Orders DB was down at 11:30' })
+    // Nothing gave way is the same either way.
+    expect(wayText(null, sc, plain(), true).tail).toBe('Nothing gave way.')
+  })
+
   test('each reason has its own sentence', () => {
     const sc = scenario({ flows: [read('f', [['11:00', 1]])] })
     const say = (reason: 'saturated' | 'down' | 'outside_down' | 'retry_storm') =>
@@ -309,6 +337,36 @@ test.describe('the charts', () => {
     expect((top.ref ?? []).every(value => value === 500 || value === 250)).toBe(true)
     expect(top.note).toContain('Dotted: what Orders API can take')
     expect(top.values.length).toBe(top.ref?.length)
+  })
+
+  test('the dotted line is what the engine said the part could do: the in-flight limit and the weight of a request are in it', () => {
+    // Workers behind a 2-second outside service hold a job each for two seconds, so two of them take about
+    // 8 a second, not the 2 x 50 the catalogue lists.
+    const slow = graph(
+      [
+        ['a-users', 'users'], ['b-svc', 'service'], ['c-q', 'queue', { max_backlog: 10000000 }], ['d-w', 'worker'],
+        ['e-pay', 'outside', {}, { outside: 'slowpay' }],
+      ],
+      [['a-users', 'b-svc'], ['b-svc', 'c-q'], ['c-q', 'd-w'], ['d-w', 'e-pay']],
+    )
+    const waiting = scenario({
+      outside: [{ id: 'slowpay', label: 'Slowpay', takes: ['writes'], capacity: 400, latency_ms: 2000 }],
+      flows: [write('w', [['11:00', 100]])],
+    })
+    const slowChart = buildCharts(runDay(waiting, slow), slow, waiting)[0]
+    expect(slowChart.note).toContain('Dotted: what Worker can take')
+    expect(slowChart.ref).not.toBeNull()
+    expect(Math.max(...(slowChart.ref ?? []))).toBeLessThan(10)
+    expect(Math.max(...(slowChart.ref ?? []))).toBeGreaterThan(6)
+
+    // A request that costs two units of a service takes half of what the service could do of plain ones.
+    const heavy = scenario({ flows: [read('f', [['11:00', 200]], { work: { service: 2 } })] })
+    const two = plain({ instances: 2 })
+    const heavyChart = buildCharts(runDay(heavy, two), two, heavy)[0]
+    expect(heavyChart.note).toContain('Dotted: what Service can take')
+    expect(Math.max(...(heavyChart.ref ?? []))).toBe(250)
+    // Hovering says the same number.
+    expect(heavyChart.hover(0)).toContain('can take 250')
   })
 
   test('a check chart has its limit, and the span of the event it is judged during', () => {

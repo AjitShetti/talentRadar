@@ -24,7 +24,9 @@ import type { CheckVerdict, LiveScenario, RunResult } from './types'
  *    those fields, and `NaN` or `Infinity` would reach it as `null` by way of `JSON.stringify`.
  *  - The part that gave way is named by its element id, never by its label: the server reads the
  *    label from the drawing it holds. An id longer than the server's 200 characters (a saved
- *    drawing anyone can edit may hold one) cannot be sent and is left out.
+ *    drawing anyone can edit may hold one) cannot be sent, and it is not left out either: a summary
+ *    with no part that gave way tells the model nothing gave way. It throws a `RangeError`, so that
+ *    the run is not posted and the page says it was not saved.
  *
  * The server's fields are `int`, so a fraction would come back as a list-shaped 422 and not as a
  * sentence. `frontend/e2e/live-summary.rules.spec.ts` pins what this gives for each launch scenario
@@ -78,7 +80,7 @@ function readVerdict(verdict: CheckVerdict): RunCheck {
 
 /**
  * What `result` came to, as the server takes it. `scenario` says which checks and which version:
- * a result of another scenario throws a `RangeError`.
+ * a result of another scenario, or of a part with an id too long to send, throws a `RangeError`.
  */
 export function toRunSummary(result: RunResult, scenario: LiveScenario): RunSummary {
   if (result.scenario_version !== scenario.version) {
@@ -96,13 +98,14 @@ export function toRunSummary(result: RunResult, scenario: LiveScenario): RunSumm
   })
 
   const way = result.first_to_give_way
+  if (way !== null && Array.from(way.part).length > MAX_ELEMENT_ID) {
+    throw new RangeError(`The part that gave way has an id of more than ${MAX_ELEMENT_ID} characters`)
+  }
   return {
     engine_version: result.engine_version,
     scenario_version: result.scenario_version,
     checks,
     cost_inr: within(result.cost_inr, MAX_COST_INR, true),
-    first_to_give_way: way === null || Array.from(way.part).length > MAX_ELEMENT_ID
-      ? null
-      : { element_id: way.part, reason: way.reason, at: second(way.at) ?? 0 },
+    first_to_give_way: way === null ? null : { element_id: way.part, reason: way.reason, at: second(way.at) ?? 0 },
   }
 }

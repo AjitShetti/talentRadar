@@ -5,6 +5,7 @@ import { CaptureUpdateAction, Excalidraw, MainMenu, newElementWith } from '@exca
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import '@excalidraw/excalidraw/index.css'
+import { isSceneElement } from '@/lib/live/board'
 
 /**
  * What the Live day parts need of the board, and nothing more (spec 8): read the shapes, add some,
@@ -24,6 +25,8 @@ export type BoardHandle = {
   select(id: string): void
   /** The point of the board under the middle of what is on screen, in the board's own coordinates. */
   centre(): { x: number; y: number }
+  /** How wide what is on screen is, in the board's own units (`Infinity` when the board is gone). */
+  width(): number
 }
 
 export type DesignBoardProps = {
@@ -58,9 +61,7 @@ const pageTheme = (): Theme => document.documentElement.dataset.theme === 'light
 const versionOf = (elements: readonly { version: number }[]) => elements.reduce((sum, element) => sum + element.version, 0)
 
 function isElement(value: unknown): value is ExcalidrawElement {
-  if (typeof value !== 'object' || value === null) return false
-  const { id, type } = value as { id?: unknown; type?: unknown }
-  return typeof id === 'string' && id !== '' && typeof type === 'string'
+  return isSceneElement(value)
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -102,6 +103,12 @@ function handleOf(api: () => ExcalidrawImperativeAPI | null): BoardHandle {
       // A point of the screen is a point of the board shifted by the scroll and scaled by the zoom.
       const scale = zoom.value > 0 ? zoom.value : 1
       return { x: width / 2 / scale - scrollX, y: height / 2 / scale - scrollY }
+    },
+    width() {
+      const board = api()
+      if (board === null) return Infinity
+      const { width, zoom } = board.getAppState()
+      return width / (zoom.value > 0 ? zoom.value : 1)
     },
   }
 }
