@@ -97,8 +97,8 @@ for (const problem of live) {
       expect('error' in checked ? checked.error : null).toBeNull()
       const scenario = scenarioOf(problem)
       const proved = scenario.checks.filter(check => check.must_handle !== undefined).map(check => check.must_handle)
-      expect(proved.length, 'a scenario proves at least one requirement line').toBeGreaterThan(0)
-      // Two checks may prove one line (a latency and an error check), but never a line that is not there.
+      // A check names a line only where it tests it, so a scenario may name none (the page then says every
+      // line is not tested). Two checks may prove one line, but never a line that is not there.
       for (const line of proved) expect(problem.must_handle[line as number]).toBeTruthy()
       // The budget is the problem's, and there is exactly one.
       expect(scenario.checks.filter(check => check.kind === 'budget')).toHaveLength(1)

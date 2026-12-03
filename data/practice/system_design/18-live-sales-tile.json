@@ -52,7 +52,7 @@
       { "id": "cache-restart", "at": "21:20", "kind": "cache_flush", "for_s": 300, "label": "The cache restarts during a deploy" }
     ],
     "checks": [
-      { "id": "appears", "kind": "delay", "flow": "sale", "within_s": 5, "label": "A sale is in the tile figures within 5 s, so the tile shows it within 10 s", "must_handle": 0 },
+      { "id": "appears", "kind": "delay", "flow": "sale", "within_s": 5, "label": "A sale is written to the database within 5 s of being rung up" },
       { "id": "tiles-fast", "kind": "latency", "flow": "tile", "p99_ms": 800, "label": "A tile answers within 0.8 s" },
       { "id": "restart-ok", "kind": "errors", "flow": "tile", "during": "cache-restart", "max_share": 0.02, "label": "Tiles keep answering while the cache refills" },
       { "id": "herd-ok", "kind": "errors", "flow": "tile", "during": "reconnect", "max_share": 0.02, "label": "Tiles keep answering when every dashboard reconnects at once" },

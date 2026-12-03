@@ -57,7 +57,7 @@
     ],
     "checks": [
       { "id": "codes-fast", "kind": "delay", "flow": "otp", "during": "bot-run", "within_s": 5, "label": "A real customer's code is sent within 5 s while the bot runs", "must_handle": 0 },
-      { "id": "office-ok", "kind": "errors", "flow": "office", "during": "bot-run", "max_share": 0.01, "label": "People behind a shared office network are not locked out", "must_handle": 1 },
+      { "id": "office-ok", "kind": "errors", "flow": "office", "during": "bot-run", "max_share": 0.01, "label": "People behind a shared office network are not locked out" },
       { "id": "cost", "kind": "budget", "inr": 20000, "label": "Runs for ₹20,000 a month or less" }
     ]
   }
