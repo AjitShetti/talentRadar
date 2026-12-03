@@ -6,7 +6,8 @@ import Link from 'next/link'
 import AppShell from '@/components/AppShell'
 import FlapText from '@/components/FlapText'
 import PrepTabs from '@/components/PrepTabs'
-import type { DesignBoardProps } from '@/components/practice/DesignBoard'
+import type { BoardHandle, DesignBoardProps } from '@/components/practice/DesignBoard'
+import LiveParts from '@/components/practice/LiveParts'
 import RequireAuth from '@/components/RequireAuth'
 import { api, ApiError, DesignPage } from '@/lib/api'
 import { clock } from '@/lib/practice-time'
@@ -15,6 +16,8 @@ const AUTOSAVE_MS = 5_000
 const REASONING_MAX = 4_000
 const RE_READ_MS = 5_000
 const RE_READS = 6
+/** How long the knob panel waits after the drawing stops changing before it reads it again. */
+const PANEL_REFRESH_MS = 200
 /** Browsers refuse a keepalive request over 64 KB; a bigger drawing goes as an ordinary one. */
 const KEEPALIVE_MAX_CHARS = 60_000
 
@@ -64,6 +67,11 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
   const [boardFailed, setBoardFailed] = useState(false)
   const [sending, setSending] = useState(false)
   const [feedbackError, setFeedbackError] = useState('')
+  // What the Parts bar and the knobs need of the board: its handle, what is selected, and a count
+  // that rises when the drawing changes (an undo, a rename) so the panel reads it again.
+  const [board, setBoard] = useState<BoardHandle | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [revision, setRevision] = useState(0)
 
   // What the timer, the page-hidden flush and the unmount flush all save: never a stale render's.
   const latest = useRef<{ elements: unknown[]; reasoning: string }>({ elements: [], reasoning: '' })
@@ -71,9 +79,12 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
   const locked = useRef(true)
   const timer = useRef<number | undefined>(undefined)
   const live = useRef(true)
+  const panelTimer = useRef<number | undefined>(undefined)
+  const runsLive = useRef(false)
 
   const readOnly = !!closed || !page?.editable
   locked.current = readOnly
+  runsLive.current = !!page?.problem.live
 
   async function save(keepalive = false): Promise<boolean> {
     window.clearTimeout(timer.current)
@@ -114,6 +125,9 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
   const onBoardChange = useRef((elements: unknown[]) => {
     latest.current = { ...latest.current, elements }
     changed()
+    if (!runsLive.current) return
+    window.clearTimeout(panelTimer.current)
+    panelTimer.current = window.setTimeout(() => setRevision(n => n + 1), PANEL_REFRESH_MS)
   })
   const onBoardFailed = useRef(() => setBoardFailed(true))
 
@@ -141,6 +155,7 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
     return () => {
       document.removeEventListener('visibilitychange', flush)
       void saveNow.current(true)
+      window.clearTimeout(panelTimer.current)
       live.current = false
     }
   }, [])
@@ -214,9 +229,10 @@ function DesignView({ slug, day }: { slug: string; day?: string }) {
           : boardFailed
             ? <p className="form-error" role="alert">The whiteboard could not load. Reload the page to try again; your reasoning below still saves.</p>
             : <>
-              <p className="pr-help">Feedback reads your labels and arrows, not freehand drawing.</p>
+              {problem.live && <LiveParts scenario={problem.live} board={board} selected={selected} readOnly={readOnly} revision={revision} />}
+              <p className="pr-help">{problem.live ? 'Arrows go from the caller to what it calls. Feedback reads labels and arrows, not freehand drawing.' : 'Feedback reads your labels and arrows, not freehand drawing.'}</p>
               <div className="pr-whiteboard">
-                <DesignBoard key={page.day} elements={answer?.elements ?? []} readOnly={readOnly} onChange={onBoardChange.current} onLoadFailed={onBoardFailed.current} />
+                <DesignBoard key={page.day} elements={answer?.elements ?? []} readOnly={readOnly} onChange={onBoardChange.current} onLoadFailed={onBoardFailed.current} onReady={setBoard} onSelect={setSelected} />
               </div>
             </>}
 
