@@ -48,7 +48,7 @@
     ],
     "checks": [
       { "id": "on-time", "kind": "delay", "flow": "notify", "during": "merchants-slow", "within_s": 120, "label": "Webhooks still arrive within 2 minutes while merchants' servers are slow" },
-      { "id": "kept", "kind": "stored", "flow": "notify", "during": "merchants-down", "max_share": 0.01, "label": "No webhook is dropped while merchants' servers are down", "must_handle": 1 },
+      { "id": "kept", "kind": "stored", "flow": "notify", "during": "merchants-down", "max_share": 0.01, "label": "No webhook is dropped while merchants' servers are down" },
       { "id": "pay-fast", "kind": "latency", "flow": "notify", "p99_ms": 300, "label": "Payments are not slowed by notifying merchants" },
       { "id": "cost", "kind": "budget", "inr": 50000, "label": "Runs for ₹50,000 a month or less" }
     ]

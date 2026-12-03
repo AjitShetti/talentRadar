@@ -221,6 +221,11 @@ type Lesson = {
   /** Checks the changed design must break; with `only`, the only ones that break. */
   breaks: string[]
   only?: true
+  /**
+   * The part that must be the first to give way. Where a check claims a line of the problem
+   * that is about one part (the database not being reached), the lesson shows that part is what broke.
+   */
+  gives_way?: string
 }
 
 /**
@@ -357,7 +362,8 @@ const LESSONS: Record<string, Lesson[]> = {
   ],
   'mock-test-rankings': [
     { what: 'no CDN in front of the boards', change: d => calling(without(d, 'cdn'), ['users', 'lb']), breaks: ['board-ok'] },
-    { what: 'no cache for ranks', change: d => without(d, 'rank-cache'), breaks: ['rank-fast'] },
+    // `rank-fast` claims "refreshes do not reach the database each time": without the cache they do, and the database is what gives way first.
+    { what: 'no cache for ranks', change: d => without(d, 'rank-cache'), breaks: ['rank-fast'], gives_way: 'exam-db' },
     { what: 'a database of size M', change: d => setting(d, 'exam-db', { size: 'M' }), breaks: ['rank-ready'] },
     { what: 'three API servers to start with', change: d => setting(d, 'rank-api', { instances: 3 }), breaks: ['rank-fast'] },
     {
@@ -423,6 +429,7 @@ test.describe('what each check is for', () => {
         const context = words(scenario, run).join('\n')
         for (const id of lesson.breaks) expect(got, `${id} should break:\n${context}`).toContain(id)
         if (lesson.only === true) expect(got.slice().sort(), `only ${lesson.breaks.join(', ')} should break:\n${context}`).toEqual(lesson.breaks.slice().sort())
+        if (lesson.gives_way !== undefined) expect(run.first_to_give_way?.part, `${lesson.gives_way} should be the first to give way:\n${context}`).toBe(lesson.gives_way)
         // A changed design must still be one the engine can read.
         expect(run.warnings).toEqual([])
       })

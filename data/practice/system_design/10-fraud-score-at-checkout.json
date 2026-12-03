@@ -52,7 +52,7 @@
     "checks": [
       { "id": "fast", "kind": "latency", "flow": "score", "p99_ms": 100, "label": "A score arrives within 100 ms", "must_handle": 0 },
       { "id": "rules", "kind": "errors", "flow": "score", "max_share": 0.02, "of_window": 0.99, "label": "At most 2 payments in 100 fall back to simple rules", "must_handle": 0 },
-      { "id": "explain", "kind": "stored", "flow": "decide", "during": "db-down", "max_share": 0.01, "label": "Every decision is kept so it can be explained later, even while the database is down", "must_handle": 3 },
+      { "id": "explain", "kind": "stored", "flow": "decide", "during": "db-down", "max_share": 0.01, "label": "Every decision is kept so it can be explained later, even while the database is down" },
       { "id": "cost", "kind": "budget", "inr": 56000, "label": "Runs for ₹56,000 a month or less" }
     ]
   }

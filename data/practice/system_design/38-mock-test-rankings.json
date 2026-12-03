@@ -62,7 +62,7 @@
     "checks": [
       { "id": "rank-ready", "kind": "delay", "flow": "submit", "within_s": 60, "label": "A student's rank is ready within a minute of submitting", "must_handle": 0 },
       { "id": "rank-fast", "kind": "latency", "flow": "rank", "p99_ms": 500, "label": "A rank page answers within 0.5 s in the rush after the close", "must_handle": 4 },
-      { "id": "board-ok", "kind": "errors", "flow": "board", "max_share": 0.01, "label": "The boards keep answering in the rush after the close", "must_handle": 4 },
+      { "id": "board-ok", "kind": "errors", "flow": "board", "max_share": 0.01, "label": "The boards keep answering in the rush after the close" },
       { "id": "fix-ok", "kind": "errors", "flow": "rank", "during": "correction", "max_share": 0.02, "label": "Ranks keep answering while every score is recomputed", "must_handle": 3 },
       { "id": "cost", "kind": "budget", "inr": 60000, "label": "Runs for ₹60,000 a month or less" }
     ]

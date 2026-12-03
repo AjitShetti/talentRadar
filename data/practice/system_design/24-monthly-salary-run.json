@@ -50,7 +50,7 @@
     ],
     "checks": [
       { "id": "once", "kind": "duplicates", "flow": "pay", "label": "No employee is paid twice, even after timeouts and restarts", "must_handle": 0 },
-      { "id": "kept", "kind": "stored", "flow": "pay", "during": "bank-down", "max_share": 0.01, "label": "No transfer is forgotten or turned away while the bank is down", "must_handle": 3 },
+      { "id": "kept", "kind": "stored", "flow": "pay", "during": "bank-down", "max_share": 0.01, "label": "No transfer is forgotten or turned away while the bank is down" },
       { "id": "paid", "kind": "delay", "flow": "pay", "within_s": 900, "label": "Every transfer reaches the bank within 15 minutes" },
       { "id": "cost", "kind": "budget", "inr": 25000, "label": "Runs for ₹25,000 a month or less" }
     ]
