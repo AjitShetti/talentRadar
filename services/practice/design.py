@@ -10,20 +10,35 @@ Opening, saving and reading a system design answer (spec 4.5). No model call hap
 * **The first save pins the day.** It inserts the ``practice_days`` row, not done, with the answer
   in one transaction, so the pick cannot move under a drawing. Losing that insert to another
   request finds the row and goes on.
-* **Retention.** The drawing and the reasoning go after 180 days and the row after 400.
+* **A Live day run** is posted after the page has saved the drawing (:func:`record_run`). It is
+  stored beside the drawing it ran, with a hash of that drawing's parts, so a drawing saved
+  afterwards makes the run read as an earlier one. A stored run of a drawing somebody designed (a
+  part of their own and a call between parts) marks the day done, as feedback does; a run of the
+  starting parts alone is stored and counts nothing.
+* **Retention.** The drawing, the reasoning and the run go after 180 days and the row after 400.
 """
 
 from __future__ import annotations
 
+import copy
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, null, or_, select, update
+from sqlalchemy import delete, func, null, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from domain.practice_design import MAX_REASONING_CHARS, DesignProblem, scene_refusal, without_nul
+from domain.practice_live import (
+    LiveRunError,
+    has_a_design,
+    live_run_view,
+    parse_run,
+    parts_hash,
+    run_view,
+)
 from domain.practice_schedule import answer_open, ist_day
 from services.cache_backend import CacheBackend
 from services.practice import daily
@@ -37,6 +52,8 @@ from services.practice.errors import (
 from storage.database import AsyncSessionLocal
 from storage.models import PracticeDay, PracticeDesignAnswer
 
+logger = logging.getLogger(__name__)
+
 SCENE_RETENTION = timedelta(days=180)
 ANSWER_RETENTION = timedelta(days=400)
 _SAVE_COUNTER_TTL = 120
@@ -48,6 +65,7 @@ _TOO_FAST = "That is a lot of saves in a minute. Wait a moment and try again."
 _TOO_LONG = f"Keep your reasoning to {MAX_REASONING_CHARS:,} characters."
 _UNREADABLE = "That reasoning could not be read. Reload the page and try again."
 _TRY_AGAIN = "That save did not go through. Try again."
+_SAVE_FIRST = "Save your drawing first, then run it."
 
 
 def _moment(now: datetime | None) -> datetime:
@@ -104,6 +122,7 @@ async def open_day(
 
 
 def _problem(problem: DesignProblem) -> dict[str, Any]:
+    """The problem as the solve page gets it: ``live`` is its Live day scenario, or ``None``."""
     return {
         "slug": problem.slug,
         "title": problem.title,
@@ -113,14 +132,33 @@ def _problem(problem: DesignProblem) -> dict[str, Any]:
         "context": list(problem.context),
         "must_handle": list(problem.must_handle),
         "show_in_answer": list(problem.show_in_answer),
+        # A copy: the catalogue is shared by every request in the process.
+        "live": copy.deepcopy(problem.live),
     }
 
 
-def _answer(answer: PracticeDesignAnswer) -> dict[str, Any]:
+def _stored_run(answer: PracticeDesignAnswer, problem: DesignProblem) -> dict[str, Any] | None:
+    """The answer's Live day run as the page gets it. A row that does not read back is no run, not
+    an error: it is logged (ids only, never what the row held) and the page opens as if none was
+    made. ``record_run`` stays strict, and its next run replaces the row."""
+    view = live_run_view(answer.live_run, problem.live, answer.scene or [])
+    if view is None and answer.live_run is not None and problem.live is not None:
+        logger.warning(
+            "practice: the stored live run of answer %s (user %s, problem %s) does not read back",
+            answer.id,
+            answer.user_id,
+            answer.question_slug,
+        )
+    return view
+
+
+def _answer(answer: PracticeDesignAnswer, problem: DesignProblem) -> dict[str, Any]:
+    """The saved answer, and its Live day run (``current`` false once the drawing has changed)."""
     return {
         "elements": answer.scene,
         "reasoning": answer.reasoning or "",
         "saved_at": _iso(answer.updated_at),
+        "live_run": _stored_run(answer, problem),
     }
 
 
@@ -179,7 +217,7 @@ async def read_page(
     return {
         "problem": _problem(problem),
         "day": target.isoformat(),
-        "answer": _answer(answer) if answer is not None else None,
+        "answer": _answer(answer, problem) if answer is not None else None,
         "editable": target == opened,
         "done": row is not None and row.done_at is not None and row.question_slug == slug,
         "last_answer_day": next(
@@ -278,8 +316,104 @@ async def save_answer(
     raise PracticeRateLimited(_TRY_AGAIN)
 
 
+async def mark_done(session: AsyncSession, user: uuid.UUID, day: date, moment: datetime) -> None:
+    """Mark the day's practice done at ``moment``: only a day not done yet, so the first moment
+    stays. Feedback and a Live day run both count the day, and both come here. The caller commits."""
+    await session.execute(
+        update(PracticeDay)
+        .where(
+            PracticeDay.user_id == user,
+            PracticeDay.day == day,
+            PracticeDay.done_at.is_(None),
+        )
+        .values(done_at=moment)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def record_run(
+    user_id: str, slug: str, body: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    """Store a Live day run on the open answer to ``slug``, and mark the day done when the drawing
+    is a design (:func:`domain.practice_live.has_a_design`). Returns the run as the page gets it,
+    ``current`` true.
+
+    404 for a problem with no Live day or an answer that is not the caller's, 409 when the answer
+    has closed, 422 for a run that does not check out (:func:`domain.practice_live.parse_run`) or a
+    drawing not saved yet. The newest run replaces the one before it and ``runs`` counts up. The
+    part that gave way is named from the stored drawing, and the run's hash is of that drawing, so
+    nothing the request says about either is stored. The drawing's own save time does not move.
+    """
+    moment = _moment(now)
+    async with AsyncSessionLocal() as session:
+        state = await daily.load_day(session, user_id, moment)
+        problem = next((p for p in state.problems if p.slug == slug), None)
+        if problem is None or problem.live is None:
+            raise PracticeNotFound(_NOT_FOUND)
+        day = await _open_day(session, state, slug)
+        if day is None:
+            held = (
+                await session.execute(
+                    select(func.count())
+                    .select_from(PracticeDesignAnswer)
+                    .where(
+                        PracticeDesignAnswer.user_id == state.user,
+                        PracticeDesignAnswer.question_slug == slug,
+                    )
+                )
+            ).scalar_one()
+            raise PracticeConflict(_CLOSED) if held else PracticeNotFound(_NOT_FOUND)
+        # Locked, so two runs at once count as two.
+        answer = (
+            await session.execute(
+                select(PracticeDesignAnswer)
+                .where(
+                    PracticeDesignAnswer.user_id == state.user,
+                    PracticeDesignAnswer.day == day,
+                    PracticeDesignAnswer.question_slug == slug,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if answer is None or answer.scene is None:
+            raise PracticeInvalid(_SAVE_FIRST)
+        scene = answer.scene
+        try:
+            summary = parse_run(body, problem.live, scene)
+        except LiveRunError as error:
+            raise PracticeInvalid(str(error)) from error
+        stored = {
+            **summary,
+            "at": _iso(moment),
+            "runs": _runs_before(answer.live_run) + 1,
+            "parts_hash": parts_hash(scene),
+        }
+        await session.execute(
+            update(PracticeDesignAnswer)
+            .where(PracticeDesignAnswer.id == answer.id)
+            # `updated_at` is when the drawing was saved: stated, so that `onupdate` leaves it be.
+            .values(live_run=stored, updated_at=PracticeDesignAnswer.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        # The run is kept either way. Only a drawing somebody designed counts the day: a board of
+        # the parts the page places (and autosaves) would otherwise be credited for a press of Run.
+        if has_a_design(scene):
+            await mark_done(session, state.user, day, moment)
+        await session.commit()
+    return run_view(stored, problem.live, scene)
+
+
+def _runs_before(stored: object) -> int:
+    """How many runs the answer had: a stored count that is not a positive whole number (a row
+    edited by hand) is none, so the next run is the first and never a count the page cannot read."""
+    runs = stored.get("runs") if isinstance(stored, dict) else None
+    if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
+        return 0
+    return runs
+
+
 async def prune_answers(moment: datetime) -> int:
-    """Clear drawings and reasoning past 180 days; delete rows past 400. Returns rows deleted."""
+    """Clear drawings, reasoning and runs past 180 days; delete rows past 400. Returns rows deleted."""
     today = ist_day(moment)
     async with AsyncSessionLocal() as session:
         await session.execute(
@@ -289,9 +423,10 @@ async def prune_answers(moment: datetime) -> int:
                 or_(
                     PracticeDesignAnswer.scene.is_not(None),
                     PracticeDesignAnswer.reasoning.is_not(None),
+                    PracticeDesignAnswer.live_run.is_not(None),
                 ),
             )
-            .values(scene=null(), reasoning=None)
+            .values(scene=null(), reasoning=None, live_run=null())
             .execution_options(synchronize_session=False)
         )
         deleted = await session.execute(

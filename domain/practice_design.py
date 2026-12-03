@@ -13,11 +13,12 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 from domain.practice_judge import flat_line
+from domain.practice_live import part_note
 from domain.practice_pick import (
     NEGLECT_AFTER_DAYS,
     NEGLECT_FACTOR,
@@ -76,6 +77,9 @@ class DesignProblem:
     context: tuple[str, ...]
     must_handle: tuple[str, ...]
     show_in_answer: tuple[str, ...]
+    #: A Live day scenario (``domain.practice_live``): the day the page can run a design through. It is
+    #: a dict, so it is no part of what makes two problems equal, and it stays out of a repr.
+    live: dict[str, Any] | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -138,7 +142,10 @@ def _draw_fresh(
     topics = sorted({topic for problem in pool for topic in problem.topics})
     weights = [_topic_weight(topic, last, day) for topic in topics]
     topic = rng.choices(topics, weights=weights)[0]
-    problem = rng.choice([item for item in pool if topic in item.topics])
+    on_topic = [item for item in pool if topic in item.topics]
+    # A problem that can run live is preferred within the topic; the topic itself is drawn as before.
+    live = [item for item in on_topic if item.live is not None]
+    problem = rng.choice(live or on_topic)
     return DesignPick(problem=problem, topic=topic, reason=_reason(topic, last, day), repeat=False)
 
 
@@ -155,8 +162,9 @@ def pick_design(
 
     Candidates are the problems of ``track`` and of ``general``, or every problem when none
     fits. Draw a topic by the same neglect rule the DSA pick uses, then a problem on it that
-    is not done. When every candidate is done, the one done longest ago comes back and says
-    so. Each swap is a fresh draw that never repeats an earlier one of the same day unless
+    is not done, preferring one that carries a Live day scenario (the topic draw never looks at
+    that, so live days come up more often without changing the topic rule). When every
+    candidate is done, the one done longest ago comes back and says so. Each swap is a fresh draw that never repeats an earlier one of the same day unless
     nothing else is left.
 
     Only history strictly before ``day`` counts, so marking today's problem done cannot
@@ -248,12 +256,21 @@ def _kind(element: Mapping[Any, Any]) -> str | None:
     return kind if isinstance(kind, str) else None
 
 
+def _shape_line(label: str, note: str | None) -> str:
+    return label if note is None else f"{label} [{note}]"
+
+
 def describe_scene(elements: Sequence[object]) -> SceneReading:
     """A drawing as text, for the model: its shapes, its arrows and its notes.
 
     Pure, and sorted, so the order of the elements cannot change the text or its hash. Junk is
     skipped: the elements come from the browser. An arrow not bound to a shape at both ends, a
     line and a freehand stroke are counted in ``unread``; the model never sees them.
+
+    A shape the page made from a part of the Live day (``customData.tr.kind``) is written with what
+    it is and how it is set: ``Orders DB [database, size M, standby on]`` (``part_note``, which reads
+    the settings as the page does, so a value edited into the saved drawing is clamped and an unknown
+    kind or key is ignored). The arrows name their ends by the label alone.
     """
     live = [
         element
@@ -282,6 +299,14 @@ def describe_scene(elements: Sequence[object]) -> SceneReading:
         else:
             notes.append(text)
 
+    part_notes: dict[str, str] = {}
+    for element in live:
+        element_id = element.get("id")
+        if _kind(element) in _SHAPE_TYPES and isinstance(element_id, str):
+            note = part_note(element)
+            if note is not None:
+                part_notes.setdefault(element_id, note)
+
     arrow_lines: list[str] = []
     unread = sum(1 for element in live if _kind(element) in _UNREAD_TYPES)
     for arrow in arrows:
@@ -297,7 +322,10 @@ def describe_scene(elements: Sequence[object]) -> SceneReading:
         to_shape = labels.get(end, _UNLABELLED)
         arrow_lines.append(f"{from_shape} {link} {to_shape}")
 
-    shape_lines = [labels.get(shape_id, _UNLABELLED) for shape_id in shape_ids]
+    shape_lines = [
+        _shape_line(labels.get(shape_id, _UNLABELLED), part_notes.get(shape_id))
+        for shape_id in shape_ids
+    ]
     reading = "\n".join(
         [_block("Shapes:", shape_lines), _block("Arrows:", arrow_lines), _block("Notes:", notes)]
     )

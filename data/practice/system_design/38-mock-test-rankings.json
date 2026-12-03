@@ -26,5 +26,45 @@
     "How ranks are computed, stored and read.",
     "What is cached and how the rush is absorbed.",
     "What happens when a question is corrected."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 6633,
+    "window": ["11:00", "14:00"],
+    "users": { "timeout_ms": 5000, "retries": 2, "retry_after_ms": 1000 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "submit", "label": "Students finish and submit their answers", "op": "write", "must_store": true,
+        "rate": [["11:00", 4], ["11:45", 30], ["11:55", 260], ["12:00", 520], ["12:02", 340], ["12:10", 80], ["12:30", 8], ["14:00", 2]],
+        "noise": 0.1, "work": { "database": 2 }
+      },
+      {
+        "id": "rank", "label": "Students look at their own rank", "op": "read",
+        "rate": [["11:00", 5], ["12:00", 60], ["12:05", 1100], ["12:15", 700], ["12:40", 200], ["14:00", 40]],
+        "noise": 0.1, "hit_by_gb": [[1, 0.9], [2, 0.97], [4, 0.99]], "work": { "database": 5 }
+      },
+      {
+        "id": "board", "label": "Students look at the city and batch boards", "op": "read", "cacheable": true,
+        "rate": [["11:00", 3], ["12:00", 40], ["12:05", 900], ["12:15", 600], ["12:40", 150], ["14:00", 30]],
+        "noise": 0.1
+      },
+      {
+        "id": "rescore", "label": "Scores are recomputed", "op": "write", "must_store": true,
+        "rate": [["11:00", 3]],
+        "noise": 0
+      }
+    ],
+    "events": [
+      { "id": "correction", "at": "12:25", "kind": "cache_flush", "for_s": 300, "label": "A wrong question is corrected: every cached rank is thrown away" },
+      { "id": "recompute", "at": "12:25", "kind": "spike", "flow": "rescore", "factor": 100, "for_s": 600, "label": "Every score is recomputed" }
+    ],
+    "checks": [
+      { "id": "rank-ready", "kind": "delay", "flow": "submit", "within_s": 60, "label": "A student's rank is ready within a minute of submitting", "must_handle": 0 },
+      { "id": "rank-fast", "kind": "latency", "flow": "rank", "p99_ms": 500, "label": "A rank page answers within 0.5 s in the rush after the close", "must_handle": 4 },
+      { "id": "board-ok", "kind": "errors", "flow": "board", "max_share": 0.01, "label": "The boards keep answering in the rush after the close" },
+      { "id": "fix-ok", "kind": "errors", "flow": "rank", "during": "correction", "max_share": 0.02, "label": "Ranks keep answering while every score is recomputed", "must_handle": 3 },
+      { "id": "cost", "kind": "budget", "inr": 60000, "label": "Runs for ₹60,000 a month or less" }
+    ]
+  }
 }

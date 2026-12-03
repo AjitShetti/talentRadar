@@ -3,6 +3,7 @@
 import { apiIsWaking, markApiAlive } from '@/lib/api-warmup'
 import { clearDay } from '@/lib/day-line'
 import { clearPersistedState } from '@/lib/persistent-state'
+import type { LiveScenario } from '@/lib/live/types'
 import type { Routine, RoutineBlock } from '@/lib/routine'
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
@@ -189,7 +190,7 @@ export type PracticeFeel = 'easy' | 'right' | 'hard'
 export type PracticeQuestion = { id: number; slug: string; title: string; difficulty: 'easy' | 'medium' | 'hard'; topics: string[]; url: string }
 export type Contest = { starts_at: string; ends_at: string; show: boolean; live: boolean; url: string }
 export type PracticeKind = 'dsa' | 'design'
-export type PracticeToday = { day: string; catalogue: 'ok' | 'empty'; catalogue_size: number; track: string; track_label: string; kind: PracticeKind | null; question: PracticeQuestion | null; design: { slug: string; title: string; minutes: number; topics: string[]; has_answer: boolean } | null; reason: string; relaxed: string[]; done_at: string | null; feel: PracticeFeel | null; swaps_left: number; leetcode_daily_url: string; contest: Contest }
+export type PracticeToday = { day: string; catalogue: 'ok' | 'empty'; catalogue_size: number; track: string; track_label: string; kind: PracticeKind | null; question: PracticeQuestion | null; design: { slug: string; title: string; minutes: number; topics: string[]; has_answer: boolean; live: boolean } | null; reason: string; relaxed: string[]; done_at: string | null; feel: PracticeFeel | null; swaps_left: number; leetcode_daily_url: string; contest: Contest }
 export type PracticeDayCell = { day: string; done: boolean; difficulty: string | null; topic: string | null; kind: PracticeKind | null; contest: boolean }
 export type PracticeHistory = { days: PracticeDayCell[]; counts: { this_month: number; last_30: number; longest_run: number; current_streak: number }; topics: Array<{ topic: string; count: number }>; solved: { easy: number; medium: number; hard: number; design: number; total: number }; available: { easy: number | null; medium: number | null; hard: number | null; design: number | null } }
 export type ChallengeBrief = { slug: string; title: string; track: string; hours: 24 | 48; summary: string; context: string[]; must_have: string[]; nice_to_have: string[]; constraints: string[]; deliverables: string[]; judge_focus: string[]; bengaluru_context: string }
@@ -206,8 +207,15 @@ export type BoardRow = { rank: number; name: string; total: number; hours_used: 
 export type ChallengeBoard = { provisional: boolean; total_entries: number; queued: number; held: number; rows: BoardRow[]; me: BoardRow | null }
 export type OverallBoard = { window_challenges: number; rows: Array<{ rank: number; name: string; score: number; entries: number; you?: boolean }>; me: { rank: number; name: string; score: number; entries: number } | null; total_ranked: number; top_percent: number | null; distribution: number[] | null }
 export type DesignFeedback = { scores: Record<string, number>; notes: Record<string, string>; work_on_next: string; total: number; at: string }
-// A system design problem and the one answer its URL means. feedback_problem says why no result was made: busy (try again soon) or limit (today's are used up).
-export type DesignPage = { problem: { slug: string; title: string; minutes: number; topics: string[]; summary: string; context: string[]; must_handle: string[]; show_in_answer: string[] }; day: string | null; answer: { elements: unknown[] | null; reasoning: string; saved_at: string } | null; editable: boolean; done: boolean; last_answer_day: string | null; feedback: DesignFeedback | null; feedback_problem: 'busy' | 'limit' | null }
+// A Live day run (domain/practice_live.py, api/schemas/practice_schemas.py). Times are seconds of the IST day, 0 to 86,399; `worst_value` is in the check's own unit; `of` is what it is out of. The browser runs the day (lib/live/engine.ts) and posts only this summary; `toRunSummary` (lib/live/summary.ts) makes it.
+export type GiveWayReason = 'saturated' | 'down' | 'outside_down' | 'retry_storm'
+export type RunCheck = { id: string; held: boolean; worst_at: number | null; worst_value: number; from: number | null; to: number | null; of: number | null }
+// What the page posts: whole seconds and rupees, null (never absent) for what a check has no value for, a part named by its element id and never by a label.
+export type RunSummary = { engine_version: string; scenario_version: number; checks: RunCheck[]; cost_inr: number; first_to_give_way: { element_id: string; reason: GiveWayReason; at: number } | null }
+// The newest stored run, with the label the part has in the saved drawing. `current` is false once the drawing it ran (or the scenario, or the engine) has changed.
+export type LiveRun = { at: string; runs: number; held: number; total: number; checks: RunCheck[]; cost_inr: number; budget_inr: number | null; first_to_give_way: { element_id: string; label: string; reason: GiveWayReason; at: number } | null; current: boolean }
+// A system design problem and the one answer its URL means. feedback_problem says why no result was made: busy (try again soon) or limit (today's are used up). `problem.live` is the Live day scenario, null when the problem has none.
+export type DesignPage = { problem: { slug: string; title: string; minutes: number; topics: string[]; summary: string; context: string[]; must_handle: string[]; show_in_answer: string[]; live: LiveScenario | null }; day: string | null; answer: { elements: unknown[] | null; reasoning: string; saved_at: string; live_run: LiveRun | null } | null; editable: boolean; done: boolean; last_answer_day: string | null; feedback: DesignFeedback | null; feedback_problem: 'busy' | 'limit' | null }
 // The Overview's year: per IST day, problems solved, applications sent and mock interviews finished; the two meters read everything.
 export type ActivityKind = 'problems' | 'applications' | 'interviews'
 export type ActivityDay = { day: string } & Record<ActivityKind, number>
@@ -551,6 +559,7 @@ export const api = {
     design: (slug: string, day?: string) => request<DesignPage>(`/api/v1/practice/design/${encodeURIComponent(slug)}${day ? `?day=${encodeURIComponent(day)}` : ''}`, {}, true),
     saveAnswer: (slug: string, body: { elements: unknown[]; reasoning: string }, options?: { keepalive?: boolean }) => request<{ day: string; saved_at: string }>(`/api/v1/practice/design/${encodeURIComponent(slug)}/answer`, { method: 'PUT', body: JSON.stringify(body), keepalive: options?.keepalive }, true),
     feedback: (slug: string) => request<DesignPage>(`/api/v1/practice/design/${encodeURIComponent(slug)}/feedback`, { method: 'POST' }, true),
+    run: (slug: string, body: RunSummary) => request<LiveRun>(`/api/v1/practice/design/${encodeURIComponent(slug)}/run`, { method: 'POST', body: JSON.stringify(body) }, true),
     challenges: () => request<ChallengesOverview>('/api/v1/practice/challenges', {}, true),
     challenge: (slug: string) => request<Challenge>(`/api/v1/practice/challenges/${encodeURIComponent(slug)}`, {}, true),
     start: (slug: string) => request<Challenge>(`/api/v1/practice/challenges/${encodeURIComponent(slug)}/start`, { method: 'POST' }, true),

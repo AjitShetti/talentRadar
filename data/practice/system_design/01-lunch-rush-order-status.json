@@ -26,5 +26,38 @@
     "Where updates wait when the rush outruns the consumers, and what happens to them.",
     "How a repeated or late update is recognised.",
     "What the customer sees when part of the system is behind."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 4207,
+    "window": ["11:00", "15:00"],
+    "users": { "timeout_ms": 5000, "retries": 2, "retry_after_ms": 1000 },
+    "outside": [
+      { "id": "pingly", "label": "Pingly", "takes": ["writes"], "capacity": 400, "latency_ms": 90 }
+    ],
+    "flows": [
+      {
+        "id": "status", "label": "Customers check where their lunch is", "op": "read",
+        "rate": [["11:00", 90], ["11:50", 350], ["12:15", 1100], ["13:15", 1100], ["14:00", 300], ["15:00", 120]],
+        "noise": 0.1, "hit_by_gb": [[1, 0.7], [2, 0.88], [4, 0.96]]
+      },
+      {
+        "id": "tap", "label": "Kitchens and riders tap a new status", "op": "write", "must_store": true,
+        "effect": "money", "repeat_share": 0.03,
+        "rate": [["11:00", 8], ["11:50", 30], ["12:15", 118], ["12:50", 118], ["13:15", 45], ["14:00", 15], ["15:00", 6]],
+        "noise": 0.1, "work": { "database": 2 }
+      }
+    ],
+    "events": [
+      { "id": "pingly-slow", "at": "12:40", "kind": "slow", "target": "outside", "outside": "pingly", "factor": 3, "for_s": 1800, "label": "Pingly slows down" },
+      { "id": "server-dies", "at": "13:20", "kind": "kill", "target": "service", "for_s": 120, "label": "An API server dies" }
+    ],
+    "checks": [
+      { "id": "once", "kind": "duplicates", "flow": "tap", "label": "A tap sent twice on a weak network counts once", "must_handle": 0 },
+      { "id": "new-status", "kind": "delay", "flow": "tap", "within_s": 5, "of_window": 0.99, "label": "Customers see a new status within 5 s", "must_handle": 1 },
+      { "id": "taps-fast", "kind": "latency", "flow": "tap", "p99_ms": 400, "label": "A tap is accepted within 0.4 s, whatever Pingly is doing", "must_handle": 2 },
+      { "id": "status-fast", "kind": "latency", "flow": "status", "p99_ms": 500, "label": "The status page answers within 0.5 s" },
+      { "id": "cost", "kind": "budget", "inr": 45000, "label": "Runs for ₹45,000 a month or less", "must_handle": 4 }
+    ]
+  }
 }

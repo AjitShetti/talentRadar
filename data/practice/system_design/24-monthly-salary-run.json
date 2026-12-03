@@ -26,5 +26,33 @@
     "How a timeout with an unknown result is resolved.",
     "How the work is paced against the bank's limits.",
     "What a company's payroll officer sees during the run."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 7061,
+    "window": ["10:00", "16:00"],
+    "users": { "timeout_ms": 5000, "retries": 2, "retry_after_ms": 1000 },
+    "outside": [
+      { "id": "bank", "label": "Bank API", "takes": ["writes"], "capacity": 12, "latency_ms": 500 }
+    ],
+    "flows": [
+      {
+        "id": "pay", "label": "Salary transfers go to the bank", "op": "write", "must_store": true,
+        "effect": "money", "repeat_share": 0.02,
+        "rate": [["10:00", 0.3], ["12:00", 1], ["14:00", 2.5], ["14:30", 8], ["15:15", 5], ["16:00", 1]],
+        "noise": 0.1
+      }
+    ],
+    "events": [
+      { "id": "bank-slow", "at": "14:20", "kind": "slow", "target": "outside", "outside": "bank", "factor": 4, "for_s": 900, "label": "The bank's API gets slow" },
+      { "id": "worker-dies", "at": "14:45", "kind": "kill", "target": "worker", "for_s": 120, "label": "A worker restarts in the middle of the run" },
+      { "id": "bank-down", "at": "15:00", "kind": "outside_down", "outside": "bank", "for_s": 720, "label": "The bank's API stops answering" }
+    ],
+    "checks": [
+      { "id": "once", "kind": "duplicates", "flow": "pay", "label": "No employee is paid twice, even after timeouts and restarts", "must_handle": 0 },
+      { "id": "kept", "kind": "stored", "flow": "pay", "during": "bank-down", "max_share": 0.01, "label": "No transfer is forgotten or turned away while the bank is down" },
+      { "id": "paid", "kind": "delay", "flow": "pay", "within_s": 900, "label": "Every transfer reaches the bank within 15 minutes" },
+      { "id": "cost", "kind": "budget", "inr": 25000, "label": "Runs for ₹25,000 a month or less" }
+    ]
+  }
 }

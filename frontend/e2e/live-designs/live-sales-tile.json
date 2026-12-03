@@ -1,0 +1,30 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "dash-api", "kind": "service", "label": "Dashboard API", "knobs": { "instances": 8, "autoscale_max": 14, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "tile-cache", "kind": "cache", "label": "Tile cache", "knobs": { "size_gb": 2 } },
+      { "id": "shop-db", "kind": "database", "label": "Shop DB", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "dash-api"],
+      ["dash-api", "tile-cache"],
+      ["tile-cache", "shop-db"],
+      ["dash-api", "shop-db"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "dash-api", "kind": "service", "label": "Dashboard API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "shop-db", "kind": "database", "label": "Shop DB", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "dash-api"],
+      ["dash-api", "shop-db"]
+    ]
+  },
+  "naive_breaks": ["appears", "tiles-fast", "restart-ok", "herd-ok", "kill-ok"]
+}

@@ -1,0 +1,22 @@
+{
+  "case": "queue-dedupe",
+  "samples": 540,
+  "sha256": "6ddb5fb26fe4e2412009c8a7f14ecdebba55a42cc79911cf28231112dc32025d",
+  "fields": {
+    "samples": "edfb1b413e1c3400284b2fb9caa6512478f3a35e39429288efd996e4ba1020d5",
+    "budget_inr": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "checks": "22806313b63dab16c78521a62bd623b97bda1dca90d306e27deb4f8f659de67f",
+    "cost_inr": "8597f1e3043654da36e26467d59c6c6bbc9c44d498cc15ab2f91fc84440bbc35",
+    "engine_version": "391552c099c101b131feaf24c5795a6a15bc8ec82015424e0d2b4274a369a0bf",
+    "first_to_give_way": "d69cc6547ce8b3d8d6b211188494abc454dc948cd8521b3a441a01ea4185ee40",
+    "peaks": "3be43074bdcda170ba15acbf803a87e171e63793129c2a36cfcefb26a3ee7c69",
+    "scenario_version": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "seed": "7ac35f30c3aa2997fc8d3c577a49b6353588c1bc426045ae7d44044953549551",
+    "totals": "2946c7d1d4ff46810aa151ccfdfdab65e348841d8d0ba8b7d84f94544543d3b6",
+    "warnings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "hours": [
+    "a64e4e56b0def3b1e3ed73cec429bc3ab2c52e34d11b5ecafb8f160f49842a43",
+    "dafb225ed24989596f3703a9f65f386f28c9af5d34afc0b6ef1976d56ca262b0"
+  ]
+}

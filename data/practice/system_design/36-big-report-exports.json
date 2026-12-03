@@ -26,5 +26,40 @@
     "Where the report reads from, and how that protects the main database.",
     "How the file is stored and shared.",
     "How the work is shared fairly between companies."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 4076,
+    "window": ["10:00", "14:00"],
+    "users": { "timeout_ms": 10000, "retries": 1, "retry_after_ms": 2000 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "product", "label": "People use the product", "op": "read",
+        "rate": [["10:00", 150], ["11:00", 300], ["12:00", 420], ["13:00", 380], ["14:00", 200]],
+        "noise": 0.1, "hit_by_gb": [[1, 0.6], [2, 0.8], [4, 0.9]]
+      },
+      {
+        "id": "export", "label": "People press Export on a big report", "op": "write", "must_store": true,
+        "rate": [["10:00", 1], ["11:00", 2], ["12:00", 3], ["13:00", 3], ["14:00", 1]],
+        "noise": 0.1, "work": { "database": 100, "worker": 25 }
+      },
+      {
+        "id": "bulk", "label": "One company's script exports again and again", "op": "write", "callers": 1, "abuse": true,
+        "rate": [["10:00", 30]],
+        "noise": 0.05, "work": { "database": 100, "worker": 25 }
+      }
+    ],
+    "events": [
+      { "id": "month-end", "at": "12:00", "kind": "spike", "flow": "export", "factor": 3, "for_s": 600, "label": "Month-end close: everyone presses Export at once" },
+      { "id": "runaway", "at": "13:00", "kind": "abuse", "flow": "bulk", "for_s": 1500, "label": "One company's script starts exporting in a loop" }
+    ],
+    "checks": [
+      { "id": "leave", "kind": "latency", "flow": "export", "p99_ms": 500, "label": "Pressing Export answers within 0.5 s, so a person can leave the page", "must_handle": 0 },
+      { "id": "product-fast", "kind": "latency", "flow": "product", "p99_ms": 400, "label": "The product answers within 0.4 s through the month-end exports", "must_handle": 1 },
+      { "id": "ready", "kind": "delay", "flow": "export", "during": "month-end", "within_s": 1800, "label": "A report is ready within 30 minutes even in the month-end rush" },
+      { "id": "fair", "kind": "delay", "flow": "export", "during": "runaway", "within_s": 1800, "label": "Everyone else's exports are still ready within 30 minutes while one script floods", "must_handle": 4 },
+      { "id": "cost", "kind": "budget", "inr": 40000, "label": "Runs for ₹40,000 a month or less" }
+    ]
+  }
 }

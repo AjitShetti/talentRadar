@@ -6,7 +6,9 @@ The system design problems: the checked-in files in ``data/practice/system_desig
 :func:`load_problems` reads them once per process. A missing folder loads as ``()``, and
 an unreadable or invalid file is logged and skipped, so one bad file never breaks today's
 page. :func:`parse_problem` is what decides a file is valid; it raises ``ValueError``
-naming the bad field.
+naming the bad field. A file may carry a ``live`` block, a Live day scenario, which
+``domain.practice_live.parse_live`` checks with the problem's own number of ``must_handle`` lines
+(the twin of the page's own check); a bad one makes the file invalid, so the catalogue test fails.
 """
 
 from __future__ import annotations
@@ -16,9 +18,10 @@ import logging
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import cast, get_args
+from typing import Any, cast, get_args
 
 from domain.practice_design import DESIGN_TOPICS, DesignProblem
+from domain.practice_live import parse_live
 from domain.practice_topics import Track
 
 logger = logging.getLogger(__name__)
@@ -27,6 +30,8 @@ DESIGN_DIR = Path(__file__).resolve().parents[2] / "data" / "practice" / "system
 
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _KEYS = frozenset(DesignProblem.__dataclass_fields__)
+#: Keys a file may leave out: a problem with no scenario simply does not run live.
+_OPTIONAL_KEYS = frozenset({"live"})
 MINUTES_MIN = 15
 MINUTES_MAX = 60
 
@@ -47,6 +52,16 @@ def _texts(raw: dict[str, object], field: str) -> tuple[str, ...]:
     return tuple(cast("list[str]", value))
 
 
+def _live(document: dict[str, object], must_handle_count: int) -> dict[str, Any] | None:
+    """The file's Live day scenario, checked and rebuilt, or ``None`` when it has none."""
+    if "live" not in document:
+        return None
+    try:
+        return parse_live(document["live"], must_handle_count)
+    except ValueError as error:
+        raise ValueError(f"live: {error}") from error
+
+
 def parse_problem(raw: object) -> DesignProblem:
     """A problem from a file's JSON, or ``ValueError`` naming what is wrong with it."""
     if not isinstance(raw, dict):
@@ -55,7 +70,7 @@ def parse_problem(raw: object) -> DesignProblem:
     unknown = sorted(set(document) - _KEYS)
     if unknown:
         raise ValueError(f"unknown key(s): {', '.join(unknown)}")
-    missing = sorted(_KEYS - set(document))
+    missing = sorted(_KEYS - _OPTIONAL_KEYS - set(document))
     if missing:
         raise ValueError(f"missing key(s): {', '.join(missing)}")
 
@@ -74,16 +89,22 @@ def parse_problem(raw: object) -> DesignProblem:
     if not MINUTES_MIN <= minutes <= MINUTES_MAX:
         raise ValueError(f"minutes must be {MINUTES_MIN} to {MINUTES_MAX}")
 
+    title = _text(document, "title")
+    summary = _text(document, "summary")
+    context = _texts(document, "context")
+    must_handle = _texts(document, "must_handle")
+    show_in_answer = _texts(document, "show_in_answer")
     return DesignProblem(
         slug=slug,
-        title=_text(document, "title"),
+        title=title,
         tracks=cast("tuple[Track, ...]", tracks),
         minutes=minutes,
         topics=topics,
-        summary=_text(document, "summary"),
-        context=_texts(document, "context"),
-        must_handle=_texts(document, "must_handle"),
-        show_in_answer=_texts(document, "show_in_answer"),
+        summary=summary,
+        context=context,
+        must_handle=must_handle,
+        show_in_answer=show_in_answer,
+        live=_live(document, len(must_handle)),
     )
 
 

@@ -130,6 +130,7 @@ EXPECTED_COLUMNS: dict[str, tuple[str, ...]] = {
         "question_slug",
         "scene",
         "reasoning",
+        "live_run",
         "submitted_at",
         "scores",
         "notes",
@@ -178,6 +179,7 @@ NULLABLE: dict[str, frozenset[str]] = {
         {
             "scene",
             "reasoning",
+            "live_run",
             "submitted_at",
             "scores",
             "notes",
@@ -262,6 +264,7 @@ EXPECTED_TYPES: dict[str, dict[str, str]] = {
         "question_slug": "VARCHAR(128)",
         "scene": "JSONB",
         "reasoning": "TEXT",
+        "live_run": "JSONB",
         "submitted_at": TSTZ,
         "scores": "JSONB",
         "notes": "JSONB",

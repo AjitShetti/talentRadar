@@ -106,10 +106,51 @@ jobs:
         run: pytest tests/ -v --tb=short
 
   # ─────────────────────────────────────────────────────────────
+  # LIVE DAY ENGINE (frontend)
+  # ─────────────────────────────────────────────────────────────
+  # The Live day engine is TypeScript that runs in the learner's browser and
+  # is checked nowhere else: its verdicts are pinned by the live-golden spec
+  # and the shipped problems by live-scenarios. These specs are pure (no page,
+  # no API, no server), so they need neither a browser install nor a stack;
+  # E2E_BASE_URL only stops Playwright starting `next dev`. live-speed is left
+  # out because it measures time and heap, which a shared runner cannot hold
+  # steady. The files are listed rather than filtered with --grep-invert,
+  # which matches titles and would also drop a test of another file that
+  # happens to say "speed".
+  live-day:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Run the Live day rules specs
+        env:
+          E2E_BASE_URL: http://localhost:9
+        run: |
+          specs=$(ls e2e/live-*.rules.spec.ts | grep -v 'live-speed')
+          echo "$specs"
+          npx playwright test $specs
+
+  # ─────────────────────────────────────────────────────────────
   # BUILD & PUSH DOCKER IMAGE
   # ─────────────────────────────────────────────────────────────
   build:
-    needs: [lint, test]
+    needs: [lint, test, live-day]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 

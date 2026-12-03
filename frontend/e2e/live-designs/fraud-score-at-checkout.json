@@ -1,0 +1,34 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "scoring-api", "kind": "service", "label": "Scoring API", "knobs": { "instances": 4, "autoscale_max": 8, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "feature-cache", "kind": "cache", "label": "Feature cache", "knobs": { "size_gb": 8 } },
+      { "id": "feature-db", "kind": "database", "label": "Feature DB", "knobs": { "size": "M", "standby": false } },
+      { "id": "decision-queue", "kind": "queue", "label": "Decision queue", "knobs": { "durable": true, "max_backlog": 100000 } },
+      { "id": "log-worker", "kind": "worker", "label": "Decision writer", "knobs": { "instances": 3, "autoscale_max": 8, "retries": 3, "dedupe": false } }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "scoring-api"],
+      ["scoring-api", "feature-cache"],
+      ["feature-cache", "feature-db"],
+      ["scoring-api", "decision-queue"],
+      ["decision-queue", "log-worker"],
+      ["log-worker", "feature-db"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "scoring-api", "kind": "service", "label": "Scoring API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "feature-db", "kind": "database", "label": "Feature DB", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "scoring-api"],
+      ["scoring-api", "feature-db"]
+    ]
+  },
+  "naive_breaks": ["fast", "rules", "explain"]
+}

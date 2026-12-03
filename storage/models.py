@@ -2337,6 +2337,12 @@ class PracticeDesignAnswer(Base):
         JSONB, nullable=True, comment="Excalidraw elements; cleared by retention"
     )
     reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    live_run: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        comment="The newest Live day run: its summary, the hash of the drawing it ran, the "
+        "label it read from it; cleared by retention with the drawing",
+    )
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     notes: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

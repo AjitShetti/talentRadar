@@ -83,7 +83,7 @@ export default function TodayCard({ today, error, busy, act }: Props) {
 
     {today && design && <article className="pr-today" data-done={done ? '' : undefined}>
       <span className="pr-lamp" aria-hidden="true" />
-      <div className="pr-code">System design<b>about {design.minutes} min</b></div>
+      <div className="pr-code">System design<b>about {design.minutes} min</b>{design.live && <b>Runs live</b>}</div>
       <div>
         <h3 className="pr-title">{design.title}</h3>
         <div className="chips">{design.topics.map(topic => <span key={topic}>{words(topic)}</span>)}</div>

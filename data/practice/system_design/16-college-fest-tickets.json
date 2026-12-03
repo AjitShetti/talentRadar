@@ -27,5 +27,40 @@
     "How the opening rush is shaped before it reaches the database.",
     "What a student sees at each stage.",
     "How you would test this before the real evening."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 9120,
+    "window": ["17:30", "19:30"],
+    "users": { "timeout_ms": 8000, "retries": 2, "retry_after_ms": 1000 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "browse", "label": "Students look at the other events on the site", "op": "read", "cacheable": true,
+        "rate": [["17:30", 120], ["17:58", 250], ["18:00", 1700], ["18:10", 1000], ["18:40", 300], ["19:30", 150]],
+        "noise": 0.1, "hit_by_gb": [[1, 0.8], [2, 0.9], [4, 0.95]]
+      },
+      {
+        "id": "buy", "label": "Students press Buy", "op": "write", "must_store": true,
+        "rate": [["17:30", 3], ["17:59", 20], ["18:00", 600], ["18:03", 470], ["18:10", 100], ["18:40", 25], ["19:30", 8]],
+        "noise": 0.1
+      },
+      {
+        "id": "script", "label": "Scripts press Buy again and again", "op": "write", "callers": 30, "abuse": true,
+        "rate": [["17:30", 1800]],
+        "noise": 0.05
+      }
+    ],
+    "events": [
+      { "id": "scripts", "at": "18:00", "kind": "abuse", "flow": "script", "for_s": 900, "label": "Resellers start their scripts as sales open" }
+    ],
+    "checks": [
+      { "id": "answer-fast", "kind": "latency", "flow": "buy", "p99_ms": 500, "label": "A student gets an answer within 0.5 s", "must_handle": 2 },
+      { "id": "settled", "kind": "delay", "flow": "buy", "within_s": 180, "label": "Every student knows within 3 minutes whether they got a pass" },
+      { "id": "bots-held", "kind": "errors", "flow": "buy", "during": "scripts", "max_share": 0.02, "label": "Students' purchases still go through while scripts hammer Buy" },
+      { "id": "site-up", "kind": "errors", "flow": "browse", "max_share": 0.01, "label": "Other events stay browsable during the rush", "must_handle": 4 },
+      { "id": "kept", "kind": "stored", "flow": "buy", "max_share": 0.01, "label": "No purchase request is lost or turned away" },
+      { "id": "cost", "kind": "budget", "inr": 60000, "label": "Runs for ₹60,000 a month or less" }
+    ]
+  }
 }

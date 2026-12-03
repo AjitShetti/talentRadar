@@ -1,0 +1,22 @@
+{
+  "case": "plain-all-checks",
+  "samples": 540,
+  "sha256": "a4fc00f12f27b8a197e0ad223d24483b87af8177745895231abb641cf3fb4cc7",
+  "fields": {
+    "samples": "796dda709b6f3fcc5b9b968b39f43052480798ced86aafc3fd66ad71c22dd7ad",
+    "budget_inr": "60734f174b2035e5b2ba85fef8c648cc0cb18c5995b419d3cd1c025c5b09d0c7",
+    "checks": "5905723f2bb417a4eaf604beacef0788f690fbf9fa1d39d3ffde0ed9a10f35c3",
+    "cost_inr": "943e72214d8b004b3cd70b7788c294f281c4485098b051a28277e70e72523f66",
+    "engine_version": "391552c099c101b131feaf24c5795a6a15bc8ec82015424e0d2b4274a369a0bf",
+    "first_to_give_way": "3f4d88a37fb21f17e5316c2a7aebdcfb89c5395011711026e9878b0c64f14416",
+    "peaks": "e093b8e980ecf9ff4ddab3bf45b155d1f42e37c08fe03659563c356e729cf596",
+    "scenario_version": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "seed": "7ac35f30c3aa2997fc8d3c577a49b6353588c1bc426045ae7d44044953549551",
+    "totals": "eed6f867070dfae9ce39ef607d3469a53ab8640b14a835eade80f7bd8428aba2",
+    "warnings": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "hours": [
+    "1034c55b0ad4d8d8d407fb481ab31a87cab62e3b15f70d3268bf0ea30abe70e4",
+    "55eadd5c8c90e66b831350af92df956485766ae0db23da10de9cebd528441bc4"
+  ]
+}

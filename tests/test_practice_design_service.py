@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from domain.practice_design import DesignProblem
 from domain.practice_pick import Question
 from services.cache_backend import CacheBackend
 from services.practice import daily, design
+from services.practice.design_catalogue import load_problems
 from services.practice.errors import (
     PracticeConflict,
     PracticeInvalid,
@@ -320,6 +322,59 @@ async def test_a_past_answer_opens_read_only_by_day(db: Db, asha: str) -> None:
     assert page["answer"]["elements"] == DRAWING
     with pytest.raises(PracticeNotFound):
         await design.read_page(asha, slug, date(2026, 10, 2), now=TUESDAY)
+
+
+def a_live_problem() -> DesignProblem:
+    """A problem carrying the scenario the first launch problem ships with."""
+    shipped = next(p for p in load_problems() if p.live is not None)
+    return replace(problem(1), must_handle=shipped.must_handle, live=shipped.live)
+
+
+async def test_the_page_carries_the_problems_scenario_or_null(
+    asha: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plain = await design.read_page(asha, await todays_slug(asha), now=TUESDAY)
+    assert plain["problem"]["live"] is None
+    scenario = a_live_problem()
+    monkeypatch.setattr(daily, "load_problems", lambda: (scenario,))
+    page = await design.read_page(asha, scenario.slug, now=TUESDAY)
+    assert page["problem"]["live"] == scenario.live
+    # What the page holds is a copy: nothing done to it can change what the catalogue serves.
+    page["problem"]["live"]["flows"][0]["label"] = "Changed"
+    assert scenario.live is not None and scenario.live["flows"][0]["label"] != "Changed"
+
+
+async def test_the_design_route_returns_problem_live(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = a_live_problem()
+    monkeypatch.setattr(daily, "load_problems", lambda: (scenario,))
+    monkeypatch.setattr(daily, "kind_for_day", lambda _day: "design")
+    response = await client.get(f"/api/v1/practice/design/{scenario.slug}")
+    assert response.status_code == 200
+    assert response.json()["problem"]["live"] == scenario.live
+
+
+async def test_the_design_route_returns_null_for_a_problem_with_no_scenario(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(daily, "kind_for_day", lambda _day: "design")
+    today = (await client.get("/api/v1/practice/today")).json()
+    response = await client.get(f"/api/v1/practice/design/{today['design']['slug']}")
+    assert response.status_code == 200
+    assert response.json()["problem"]["live"] is None
+
+
+async def test_today_on_a_design_day_says_whether_the_problem_is_live(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(daily, "kind_for_day", lambda _day: "design")
+    assert (await client.get("/api/v1/practice/today")).json()["design"]["live"] is False
+    monkeypatch.setattr(daily, "load_problems", lambda: (a_live_problem(),))
+    body = (await client.get("/api/v1/practice/today")).json()
+    assert body["design"]["live"] is True
+    # The Today card learns only that it is live: the scenario comes with the problem's own page.
+    assert "version" not in body["design"]
 
 
 async def test_a_day_that_is_not_a_date_is_a_422(client: AsyncClient, asha: str) -> None:

@@ -63,6 +63,9 @@ class PracticeDesignBlockSchema(BaseModel):
     minutes: int
     topics: list[str]
     has_answer: bool
+    live: bool = Field(
+        description="Whether the problem has a Live day scenario to run a design through"
+    )
 
 
 class PracticeTodaySchema(BaseModel):
@@ -407,6 +410,69 @@ class DesignProblemSchema(BaseModel):
     context: list[str]
     must_handle: list[str]
     show_in_answer: list[str]
+    live: dict[str, Any] | None = Field(
+        description="The Live day scenario (domain.practice_live), or null when the problem has none"
+    )
+
+
+GiveWayReason = Literal["saturated", "down", "outside_down", "retry_storm"]
+
+
+class RunCheckSchema(BaseModel):
+    """What one check came to, in seconds of the IST day (0 to 86,399). ``worst_value`` is in the
+    check's own unit; ``from`` and ``to`` bound the stretch it broke, ``of`` is what ``worst_value``
+    is out of (writes, repeats). ``from`` is a Python keyword, so the field is ``from_`` and the
+    name on the wire is ``from``."""
+
+    id: str = Field(max_length=40)
+    held: StrictBool
+    worst_at: int | None
+    worst_value: float
+    from_: int | None = Field(alias="from")
+    to: int | None
+    of: int | None
+
+
+class RunGiveWaySchema(BaseModel):
+    """The part that gave way first, as the page names it: a part's element id, never a label."""
+
+    element_id: str = Field(max_length=200)
+    reason: GiveWayReason
+    at: int
+
+
+class RunSummarySchema(BaseModel):
+    """A Live day run, as the page posts it. The service checks it again, in words: the limits here
+    only bound its size. The engine runs in the browser; nothing here is trusted as a score."""
+
+    engine_version: str = Field(max_length=16)
+    scenario_version: int
+    checks: list[RunCheckSchema] = Field(max_length=50)
+    cost_inr: int
+    first_to_give_way: RunGiveWaySchema | None = None
+
+
+class LiveGiveWaySchema(BaseModel):
+    """The part that gave way first, with the label it has in the stored drawing."""
+
+    element_id: str
+    label: str
+    reason: GiveWayReason
+    at: int
+
+
+class LiveRunSchema(BaseModel):
+    """The newest stored run. ``current`` is false once the drawing it ran has changed."""
+
+    at: str
+    runs: int
+    held: int
+    total: int
+    checks: list[RunCheckSchema]
+    cost_inr: int
+    budget_inr: int | None
+    first_to_give_way: LiveGiveWaySchema | None
+    current: bool
 
 
 class DesignAnswerSchema(BaseModel):
@@ -415,6 +481,7 @@ class DesignAnswerSchema(BaseModel):
     elements: list[Any] | None
     reasoning: str
     saved_at: str
+    live_run: LiveRunSchema | None = None
 
 
 class DesignFeedbackSchema(BaseModel):

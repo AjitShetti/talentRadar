@@ -2771,6 +2771,71 @@ code,pre,kbd,.latex-editor,.editor-code,textarea.code{font-family:var(--font-mon
   .pr-whiteboard{height:480px}
 }
 
+/* ── Practice: Live day (components/practice/LiveResult.tsx, LiveCharts.tsx; rules in lib/live/report.ts) ── */
+/* What the drawing cannot say, above the buttons: state lines go where the eye already is (DESIGN.md). */
+.lv-warn{margin:0;padding:12px 14px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 .5px rgb(var(--hi) / .08);font-size:13px;line-height:1.6;color:var(--ink-2)}
+.lv-warn b{display:block;font:600 11.5px var(--font-display);letter-spacing:-.005em;color:var(--warning-dark);margin-bottom:2px}
+.lv-warn ul{margin:0;padding:0 0 0 18px}
+.lv-earlier{margin:0 0 14px;font-size:12px;line-height:1.55;color:var(--warning-dark)}
+/* The summary: a numeral over its unit (rule 4), and the three facts of the day beside it. */
+.lv-summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;align-items:center;padding:18px 0;border-top:1px solid var(--line-strong);border-bottom:1px solid var(--line-soft)}
+.lv-held strong{display:block;font:600 36px/1 var(--font-label);color:var(--ink);font-variant-numeric:tabular-nums}
+.lv-held strong small{font-size:20px;font-weight:600;color:var(--muted)}
+.lv-held span{display:block;margin-top:6px;font:12px var(--font-label);color:var(--faint)}
+.lv-facts{display:grid;gap:4px;min-width:0}
+.lv-facts p{margin:0;font-size:14px;line-height:1.55;color:var(--ink-2)}
+.lv-facts b{font-weight:600;color:var(--ink)}
+.lv-facts b[data-over]{color:var(--danger-dark)}
+.lv-facts .lv-model{margin-top:4px;font-size:12px;color:var(--faint)}
+/* One row for each check: the line, a dot and a word, and where it was breaking. */
+.lv-checks{list-style:none;margin:0;padding:0}
+.lv-checks li{display:grid;grid-template-columns:minmax(0,1.15fr) 70px minmax(0,1fr);gap:16px;align-items:baseline;padding:13px 4px;border-bottom:1px solid var(--line-soft)}
+.lv-checks p{margin:0;font-size:14px;line-height:1.45;color:var(--ink)}
+.lv-checks small{font:12px/1.5 var(--font-label);color:var(--muted);font-variant-numeric:tabular-nums}
+.lv-verdict{display:inline-flex;align-items:center;gap:7px;font:600 12px var(--font-display)}
+.lv-verdict::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.lv-verdict[data-held="true"]{color:var(--success-dark)}
+.lv-verdict[data-held="false"]{color:var(--danger-dark)}
+.lv-untested{list-style:none;margin:12px 4px 0;padding:0;font-size:12px;line-height:1.6;color:var(--muted)}
+.lv-untested li+li{margin-top:4px}
+/* The day: a chart for each thing worth seeing, on one time axis. Hand-drawn SVG; the colours are tokens. */
+.lv-day{margin-top:24px}
+.lv-day-head{display:flex;align-items:baseline;gap:12px}
+.lv-clock{font:11px var(--font-label);letter-spacing:.2px;color:var(--faint);font-variant-numeric:tabular-nums}
+.lv-charts{display:grid;gap:14px}
+.lv-chart-head{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;font-size:12px;line-height:1.5;color:var(--muted);padding:0 2px}
+.lv-chart-head b{font-weight:600;color:var(--ink-2)}
+.lv-chart-head span{font-family:var(--font-label);font-variant-numeric:tabular-nums}
+.lv-plot{position:relative;touch-action:pan-y}
+.lv-plot svg{display:block}
+.lv-cursor{position:absolute;width:1px;margin-left:-.5px;background:var(--line-strong);pointer-events:none}
+.lv-dot{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--paper);pointer-events:none}
+.lv-chart .c-grid{stroke:var(--line-soft);stroke-width:1}
+.lv-chart .c-area{fill:rgb(var(--hi) / .045)}
+.lv-chart .c-line{fill:none;stroke:var(--ink-2);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.lv-chart .c-breach{fill:none;stroke:var(--danger);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.lv-chart .c-limit{stroke:var(--faint);stroke-width:1;stroke-dasharray:5 4}
+.lv-chart .c-ref{fill:none;stroke:var(--muted);stroke-width:1.25;stroke-dasharray:2 3}
+.lv-chart .c-event{stroke:var(--line-strong);stroke-width:1}
+.lv-chart .c-tick{fill:var(--faint);font:10.5px var(--font-label);font-variant-numeric:tabular-nums}
+.lv-chart .c-event-label{fill:var(--muted);font:11px var(--font-text)}
+.lv-chart .c-limit-label{fill:var(--faint);font:10.5px var(--font-text)}
+.lv-chart .c-worst{fill:var(--danger);stroke:var(--paper);stroke-width:2}
+.lv-chart .c-worst-label{fill:var(--danger-dark);font:600 11px var(--font-label);paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}
+/* The parts: the kit's table, with a part's name over its kind, and the numbers of the first to give way in red. */
+.lv-result .pr-help{margin-top:14px}
+.lv-parts-table{font-size:13px}
+.lv-part-name{display:block;font:600 14px/1.35 var(--font-display);color:var(--ink)}
+.lv-part-kind,.lv-part-note{display:block;font:12px/1.5 var(--font-text);color:var(--muted);font-variant-numeric:tabular-nums}
+.lv-part-note[data-first],.lv-part-kind[data-first],.lv-part-busiest[data-first]{color:var(--danger-dark)}
+.lv-part-busiest{display:block;font:600 14px/1.35 var(--font-label);color:var(--ink);font-variant-numeric:tabular-nums}
+.lv-part-settings{font:12px/1.5 var(--font-text);color:var(--ink-2)}
+@media(max-width:600px){
+  .lv-summary{grid-template-columns:1fr;gap:12px}
+  .lv-checks li{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+  .lv-checks small{grid-column:1/-1}
+}
+
 /* ── The first-run tour (components/Tour.tsx, lib/tour.ts) ────────────────── */
 /* Three fixed layers. The shield takes a click on the dim and does nothing with it; the cut-out's spread shadow
    dims everything but the target (the dim is the filters sheet's); the card says what the target is. */

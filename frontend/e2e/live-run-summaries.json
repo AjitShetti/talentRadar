@@ -1,0 +1,604 @@
+{
+  "about": "What lib/live/summary.ts toRunSummary posts for each launch scenario run against the reference and the naive design of e2e/live-designs (summaries), and for the naive run with every number given as a fraction, as a messier engine might (bent). Written by e2e/live-summary.rules.spec.ts (LIVE_GOLDEN_UPDATE=1); every entry must be accepted by domain.practice_live.parse_run (tests/test_practice_live_summaries.py).",
+  "summaries": [
+    {
+      "slug": "big-report-exports",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 32000,
+        "first_to_give_way": {"element_id":"exporter","reason":"saturated","at":43200},
+        "checks": [
+          {"id":"leave","held":true,"worst_at":43300,"worst_value":53.234544257084586,"from":null,"to":null,"of":null},
+          {"id":"product-fast","held":true,"worst_at":43410,"worst_value":65.27810144914817,"from":null,"to":null,"of":null},
+          {"id":"ready","held":true,"worst_at":43790,"worst_value":739.9271834419276,"from":null,"to":null,"of":null},
+          {"id":"fair","held":true,"worst_at":46830,"worst_value":3.9093225201895674,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":32000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "big-report-exports",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"main-db","reason":"saturated","at":43200},
+        "checks": [
+          {"id":"leave","held":false,"worst_at":43210,"worst_value":0,"from":43200,"to":50400,"of":null},
+          {"id":"product-fast","held":false,"worst_at":43210,"worst_value":0,"from":43200,"to":50400,"of":null},
+          {"id":"ready","held":false,"worst_at":43210,"worst_value":0,"from":43210,"to":43800,"of":null},
+          {"id":"fair","held":false,"worst_at":46800,"worst_value":0,"from":46800,"to":48300,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "clickstream-to-warehouse",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 36683,
+        "first_to_give_way": {"element_id":"warehouse","reason":"down","at":76500},
+        "checks": [
+          {"id":"once","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":101078},
+          {"id":"kept","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":138452},
+          {"id":"ready","held":true,"worst_at":77400,"worst_value":2130.3950495036393,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":36683,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "clickstream-to-warehouse",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"warehouse","reason":"down","at":76500},
+        "checks": [
+          {"id":"once","held":false,"worst_at":77680,"worst_value":2121157,"from":64800,"to":82800,"of":2121157},
+          {"id":"kept","held":false,"worst_at":76500,"worst_value":0,"from":76500,"to":77400,"of":138452},
+          {"id":"ready","held":false,"worst_at":76500,"worst_value":0,"from":76500,"to":82800,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "college-fest-tickets",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 50753,
+        "first_to_give_way": {"element_id":"order-worker","reason":"saturated","at":64783},
+        "checks": [
+          {"id":"answer-fast","held":true,"worst_at":64820,"worst_value":103.60756389416278,"from":null,"to":null,"of":null},
+          {"id":"settled","held":true,"worst_at":65030,"worst_value":92.80866917370561,"from":null,"to":null,"of":null},
+          {"id":"bots-held","held":true,"worst_at":64800,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"site-up","held":true,"worst_at":63000,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"kept","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":416545},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":50753,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "college-fest-tickets",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"tickets-api","reason":"saturated","at":64703},
+        "checks": [
+          {"id":"answer-fast","held":false,"worst_at":64730,"worst_value":0,"from":64700,"to":70200,"of":null},
+          {"id":"settled","held":false,"worst_at":64730,"worst_value":0,"from":64730,"to":70200,"of":null},
+          {"id":"bots-held","held":false,"worst_at":64800,"worst_value":1,"from":64800,"to":65700,"of":null},
+          {"id":"site-up","held":false,"worst_at":64730,"worst_value":1,"from":64730,"to":70200,"of":null},
+          {"id":"kept","held":false,"worst_at":64730,"worst_value":0,"from":64730,"to":70200,"of":416545},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "fraud-score-at-checkout",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 50411,
+        "first_to_give_way": {"element_id":"log-worker","reason":"saturated","at":73168},
+        "checks": [
+          {"id":"fast","held":true,"worst_at":73550,"worst_value":61.42027057297394,"from":null,"to":null,"of":null},
+          {"id":"rules","held":true,"worst_at":79500,"worst_value":0.0050000000000000044,"from":null,"to":null,"of":null},
+          {"id":"explain","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":28932},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":50411,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "fraud-score-at-checkout",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"scoring-api","reason":"saturated","at":73179},
+        "checks": [
+          {"id":"fast","held":false,"worst_at":73180,"worst_value":1167.9701062222798,"from":73170,"to":79740,"of":null},
+          {"id":"rules","held":false,"worst_at":73190,"worst_value":1,"from":73190,"to":79740,"of":null},
+          {"id":"explain","held":false,"worst_at":79500,"worst_value":0,"from":79500,"to":79740,"of":28932},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "live-sales-tile",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 41076,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"appears","held":true,"worst_at":69030,"worst_value":0.05148586868153604,"from":null,"to":null,"of":null},
+          {"id":"tiles-fast","held":true,"worst_at":69030,"worst_value":131.21467176077934,"from":null,"to":null,"of":null},
+          {"id":"restart-ok","held":true,"worst_at":76800,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"herd-ok","held":true,"worst_at":72000,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"kill-ok","held":true,"worst_at":75600,"worst_value":0.09090909090909094,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":41076,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "live-sales-tile",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"dash-api","reason":"saturated","at":64800},
+        "checks": [
+          {"id":"appears","held":false,"worst_at":64820,"worst_value":0,"from":64820,"to":79200,"of":null},
+          {"id":"tiles-fast","held":false,"worst_at":64820,"worst_value":0,"from":64800,"to":79200,"of":null},
+          {"id":"restart-ok","held":false,"worst_at":76800,"worst_value":1,"from":76800,"to":77100,"of":null},
+          {"id":"herd-ok","held":false,"worst_at":72000,"worst_value":1,"from":72000,"to":72120,"of":null},
+          {"id":"kill-ok","held":false,"worst_at":75600,"worst_value":1,"from":75600,"to":75720,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "lunch-rush-order-status",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 42233,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"once","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":39428},
+          {"id":"new-status","held":true,"worst_at":45710,"worst_value":0.8701643795777939,"from":null,"to":null,"of":null},
+          {"id":"taps-fast","held":true,"worst_at":42970,"worst_value":127.45593305607316,"from":null,"to":null,"of":null},
+          {"id":"status-fast","held":true,"worst_at":42970,"worst_value":134.9596323047765,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":42233,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "lunch-rush-order-status",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"orders-api","reason":"saturated","at":42848},
+        "checks": [
+          {"id":"once","held":false,"worst_at":42900,"worst_value":633926,"from":39600,"to":54000,"of":633926},
+          {"id":"new-status","held":false,"worst_at":42900,"worst_value":0,"from":42900,"to":54000,"of":null},
+          {"id":"taps-fast","held":false,"worst_at":42890,"worst_value":10531.390265147627,"from":42700,"to":54000,"of":null},
+          {"id":"status-fast","held":false,"worst_at":42890,"worst_value":10306.389810144554,"from":42710,"to":54000,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "mock-test-rankings",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 49542,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"rank-ready","held":true,"worst_at":43530,"worst_value":0.047689322619730745,"from":null,"to":null,"of":null},
+          {"id":"rank-fast","held":true,"worst_at":43530,"worst_value":121.72330656014462,"from":null,"to":null,"of":null},
+          {"id":"board-ok","held":true,"worst_at":39600,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"fix-ok","held":true,"worst_at":44700,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":49542,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "mock-test-rankings",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"exam-db","reason":"saturated","at":42902},
+        "checks": [
+          {"id":"rank-ready","held":false,"worst_at":42920,"worst_value":0,"from":42920,"to":50400,"of":null},
+          {"id":"rank-fast","held":false,"worst_at":42910,"worst_value":2951.9994853193048,"from":42880,"to":50400,"of":null},
+          {"id":"board-ok","held":false,"worst_at":42920,"worst_value":1,"from":42920,"to":50400,"of":null},
+          {"id":"fix-ok","held":false,"worst_at":44700,"worst_value":1,"from":44700,"to":45000,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "monthly-salary-run",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 19787,
+        "first_to_give_way": {"element_id":"bank","reason":"outside_down","at":54000},
+        "checks": [
+          {"id":"once","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":2256},
+          {"id":"kept","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":4036},
+          {"id":"paid","held":true,"worst_at":54730,"worst_value":409.6693483498387,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":19787,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "monthly-salary-run",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"bank","reason":"saturated","at":51601},
+        "checks": [
+          {"id":"once","held":false,"worst_at":52220,"worst_value":97130,"from":36000,"to":57600,"of":97130},
+          {"id":"kept","held":false,"worst_at":54000,"worst_value":0,"from":54000,"to":54720,"of":4036},
+          {"id":"paid","held":false,"worst_at":51600,"worst_value":0,"from":51600,"to":57600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "otp-abuse",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 16000,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"codes-fast","held":true,"worst_at":71980,"worst_value":1.234867268920994,"from":null,"to":null,"of":null},
+          {"id":"office-ok","held":true,"worst_at":70200,"worst_value":0.00009999999999998899,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":16000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "otp-abuse",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"login-api","reason":"saturated","at":70200},
+        "checks": [
+          {"id":"codes-fast","held":false,"worst_at":70200,"worst_value":0,"from":70200,"to":72600,"of":null},
+          {"id":"office-ok","held":false,"worst_at":70200,"worst_value":1,"from":70200,"to":72600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "partner-api-limits",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 25000,
+        "first_to_give_way": null,
+        "checks": [
+          {"id":"sale-ok","held":true,"worst_at":36000,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"book-ok","held":true,"worst_at":40800,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"track-ok","held":true,"worst_at":40800,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":25000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "partner-api-limits",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"partner-api","reason":"retry_storm","at":40800},
+        "checks": [
+          {"id":"sale-ok","held":true,"worst_at":36000,"worst_value":0,"from":null,"to":null,"of":null},
+          {"id":"book-ok","held":false,"worst_at":40810,"worst_value":1,"from":40810,"to":42600,"of":null},
+          {"id":"track-ok","held":false,"worst_at":40810,"worst_value":1,"from":40810,"to":42600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "transit-card-top-up",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 23924,
+        "first_to_give_way": {"element_id":"payment-worker","reason":"saturated","at":30302},
+        "checks": [
+          {"id":"once","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":27971},
+          {"id":"kept","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":14756},
+          {"id":"credited","held":true,"worst_at":33300,"worst_value":402.0979947195026,"from":null,"to":null,"of":null},
+          {"id":"pay-fast","held":true,"worst_at":31220,"worst_value":55.226926328763106,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":23924,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "transit-card-top-up",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"payments-api","reason":"retry_storm","at":30307},
+        "checks": [
+          {"id":"once","held":false,"worst_at":31210,"worst_value":182847,"from":25200,"to":39600,"of":182847},
+          {"id":"kept","held":false,"worst_at":32700,"worst_value":0,"from":32700,"to":33300,"of":14756},
+          {"id":"credited","held":false,"worst_at":30300,"worst_value":0,"from":30300,"to":33300,"of":null},
+          {"id":"pay-fast","held":false,"worst_at":30300,"worst_value":0,"from":30300,"to":33300,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "webhooks-that-arrive",
+      "design": "reference",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 41481,
+        "first_to_give_way": {"element_id":"merchants","reason":"outside_down","at":78000},
+        "checks": [
+          {"id":"on-time","held":true,"worst_at":73820,"worst_value":1.0473229521428,"from":null,"to":null,"of":null},
+          {"id":"kept","held":true,"worst_at":null,"worst_value":0,"from":null,"to":null,"of":157872},
+          {"id":"pay-fast","held":true,"worst_at":75550,"worst_value":45.04176957983188,"from":null,"to":null,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":41481,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "webhooks-that-arrive",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"merchants","reason":"outside_down","at":78000},
+        "checks": [
+          {"id":"on-time","held":true,"worst_at":74860,"worst_value":0.46969547246468185,"from":null,"to":null,"of":null},
+          {"id":"kept","held":false,"worst_at":78000,"worst_value":0,"from":78000,"to":79500,"of":157872},
+          {"id":"pay-fast","held":false,"worst_at":74860,"worst_value":1174.2386811617048,"from":64800,"to":82800,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000,"from":null,"to":null,"of":null}
+        ]
+      }
+    }
+  ],
+  "bent": [
+    {
+      "slug": "big-report-exports",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"main-db","reason":"saturated","at":43200},
+        "checks": [
+          {"id":"leave","held":false,"worst_at":43210,"worst_value":0.4,"from":43200,"to":50400,"of":null},
+          {"id":"product-fast","held":false,"worst_at":43210,"worst_value":0.4,"from":43200,"to":50400,"of":null},
+          {"id":"ready","held":false,"worst_at":43210,"worst_value":0.4,"from":43210,"to":43800,"of":null},
+          {"id":"fair","held":false,"worst_at":46800,"worst_value":0.4,"from":46800,"to":48300,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "clickstream-to-warehouse",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"warehouse","reason":"down","at":76500},
+        "checks": [
+          {"id":"once","held":false,"worst_at":77680,"worst_value":2121157.4,"from":64800,"to":82800,"of":2121158},
+          {"id":"kept","held":false,"worst_at":76500,"worst_value":0.4,"from":76500,"to":77400,"of":1},
+          {"id":"ready","held":false,"worst_at":76500,"worst_value":0.4,"from":76500,"to":82800,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "college-fest-tickets",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"tickets-api","reason":"saturated","at":64703},
+        "checks": [
+          {"id":"answer-fast","held":false,"worst_at":64730,"worst_value":0.4,"from":64700,"to":70200,"of":null},
+          {"id":"settled","held":false,"worst_at":64730,"worst_value":0.4,"from":64730,"to":70200,"of":null},
+          {"id":"bots-held","held":false,"worst_at":64800,"worst_value":1.4,"from":64800,"to":65700,"of":null},
+          {"id":"site-up","held":false,"worst_at":64730,"worst_value":1.4,"from":64730,"to":70200,"of":null},
+          {"id":"kept","held":false,"worst_at":64730,"worst_value":0.4,"from":64730,"to":70200,"of":1},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "fraud-score-at-checkout",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"scoring-api","reason":"saturated","at":73179},
+        "checks": [
+          {"id":"fast","held":false,"worst_at":73180,"worst_value":1168.37010622228,"from":73170,"to":79740,"of":null},
+          {"id":"rules","held":false,"worst_at":73190,"worst_value":1.4,"from":73190,"to":79740,"of":null},
+          {"id":"explain","held":false,"worst_at":79500,"worst_value":0.4,"from":79500,"to":79740,"of":1},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "live-sales-tile",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"dash-api","reason":"saturated","at":64800},
+        "checks": [
+          {"id":"appears","held":false,"worst_at":64820,"worst_value":0.4,"from":64820,"to":79200,"of":null},
+          {"id":"tiles-fast","held":false,"worst_at":64820,"worst_value":0.4,"from":64800,"to":79200,"of":null},
+          {"id":"restart-ok","held":false,"worst_at":76800,"worst_value":1.4,"from":76800,"to":77100,"of":null},
+          {"id":"herd-ok","held":false,"worst_at":72000,"worst_value":1.4,"from":72000,"to":72120,"of":null},
+          {"id":"kill-ok","held":false,"worst_at":75600,"worst_value":1.4,"from":75600,"to":75720,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "lunch-rush-order-status",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"orders-api","reason":"saturated","at":42848},
+        "checks": [
+          {"id":"once","held":false,"worst_at":42900,"worst_value":633926.4,"from":39600,"to":54000,"of":633927},
+          {"id":"new-status","held":false,"worst_at":42900,"worst_value":0.4,"from":42900,"to":54000,"of":null},
+          {"id":"taps-fast","held":false,"worst_at":42890,"worst_value":10531.790265147627,"from":42700,"to":54000,"of":null},
+          {"id":"status-fast","held":false,"worst_at":42890,"worst_value":10306.789810144553,"from":42710,"to":54000,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "mock-test-rankings",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"exam-db","reason":"saturated","at":42902},
+        "checks": [
+          {"id":"rank-ready","held":false,"worst_at":42920,"worst_value":0.4,"from":42920,"to":50400,"of":null},
+          {"id":"rank-fast","held":false,"worst_at":42910,"worst_value":2952.399485319305,"from":42880,"to":50400,"of":null},
+          {"id":"board-ok","held":false,"worst_at":42920,"worst_value":1.4,"from":42920,"to":50400,"of":null},
+          {"id":"fix-ok","held":false,"worst_at":44700,"worst_value":1.4,"from":44700,"to":45000,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "monthly-salary-run",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"bank","reason":"saturated","at":51601},
+        "checks": [
+          {"id":"once","held":false,"worst_at":52220,"worst_value":97130.4,"from":36000,"to":57600,"of":97131},
+          {"id":"kept","held":false,"worst_at":54000,"worst_value":0.4,"from":54000,"to":54720,"of":1},
+          {"id":"paid","held":false,"worst_at":51600,"worst_value":0.4,"from":51600,"to":57600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "otp-abuse",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"login-api","reason":"saturated","at":70200},
+        "checks": [
+          {"id":"codes-fast","held":false,"worst_at":70200,"worst_value":0.4,"from":70200,"to":72600,"of":null},
+          {"id":"office-ok","held":false,"worst_at":70200,"worst_value":1.4,"from":70200,"to":72600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "partner-api-limits",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"partner-api","reason":"retry_storm","at":40800},
+        "checks": [
+          {"id":"sale-ok","held":true,"worst_at":36000,"worst_value":0.4,"from":null,"to":null,"of":null},
+          {"id":"book-ok","held":false,"worst_at":40810,"worst_value":1.4,"from":40810,"to":42600,"of":null},
+          {"id":"track-ok","held":false,"worst_at":40810,"worst_value":1.4,"from":40810,"to":42600,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "transit-card-top-up",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"payments-api","reason":"retry_storm","at":30307},
+        "checks": [
+          {"id":"once","held":false,"worst_at":31210,"worst_value":182847.4,"from":25200,"to":39600,"of":182848},
+          {"id":"kept","held":false,"worst_at":32700,"worst_value":0.4,"from":32700,"to":33300,"of":1},
+          {"id":"credited","held":false,"worst_at":30300,"worst_value":0.4,"from":30300,"to":33300,"of":null},
+          {"id":"pay-fast","held":false,"worst_at":30300,"worst_value":0.4,"from":30300,"to":33300,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    },
+    {
+      "slug": "webhooks-that-arrive",
+      "design": "naive",
+      "summary": {
+        "engine_version": "1",
+        "scenario_version": 1,
+        "cost_inr": 17000,
+        "first_to_give_way": {"element_id":"merchants","reason":"outside_down","at":78000},
+        "checks": [
+          {"id":"on-time","held":true,"worst_at":74860,"worst_value":0.8696954724646819,"from":null,"to":null,"of":null},
+          {"id":"kept","held":false,"worst_at":78000,"worst_value":0.4,"from":78000,"to":79500,"of":1},
+          {"id":"pay-fast","held":false,"worst_at":74860,"worst_value":1174.6386811617049,"from":64800,"to":82800,"of":null},
+          {"id":"cost","held":true,"worst_at":null,"worst_value":17000.4,"from":null,"to":null,"of":null}
+        ]
+      }
+    }
+  ]
+}

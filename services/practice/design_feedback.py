@@ -10,7 +10,9 @@ on a person's request.
   the page gets ``feedback_problem`` (``busy`` or ``limit``) and offers to try again. There is no
   background retry.
 * **The same input is not read twice.** A stored result with the same input hash, model and prompt
-  version is returned with no call and no budget.
+  version is returned with no call and no budget. The hash covers the lines of the person's Live day
+  run when it is current (``current_run_lines``), so feedback on a changed run is read again, and a
+  run of an earlier drawing leaves the input as it would be with none.
 * **The contest judge comes first.** Feedback uses the judge's model, and a rate-limited judge backs
   off for hours, so while the judge holds ``JUDGING_KEY`` feedback is ``busy``, and everyone together
   gets ``design_feedback_per_minute`` calls a minute. That claim comes first, so ``busy`` costs the
@@ -43,6 +45,7 @@ from domain.practice_design_feedback import (
     parse_feedback,
 )
 from domain.practice_judge import input_sha256
+from domain.practice_live import current_run_lines
 from domain.practice_schedule import ist_day
 from services import llm_budget
 from services.cache_backend import CacheBackend
@@ -51,7 +54,7 @@ from services.practice import daily, design
 from services.practice.errors import PracticeConflict, PracticeInvalid, PracticeNotFound
 from services.practice.judge import JUDGING_KEY
 from storage.database import AsyncSessionLocal
-from storage.models import PracticeDay, PracticeDesignAnswer
+from storage.models import PracticeDesignAnswer
 
 logger = logging.getLogger(__name__)
 
@@ -140,18 +143,21 @@ async def _open_and_mark_done(user_id: str, slug: str, moment: datetime) -> _Ope
         missing = _missing(reading.labelled_shapes, reasoning)
         if missing is not None or answer is None:
             raise PracticeInvalid(missing or _NOT_FOUND)
-        system, prompt = build_feedback_prompt(problem, reading, reasoning)
-        opened = _Open(state.user, day, answer.id, system, prompt, input_sha256(prompt))
-        await session.execute(
-            update(PracticeDay)
-            .where(
-                PracticeDay.user_id == state.user,
-                PracticeDay.day == day,
-                PracticeDay.done_at.is_(None),
+        # The lines of the person's run, when it is a run of this drawing: they sit in the prompt, so
+        # a changed run is a changed input. A run of an earlier drawing adds nothing at all.
+        try:
+            live_lines = current_run_lines(answer.live_run, problem.live, answer.scene or [])
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            # Feedback is for the drawing and the reasoning; a run that will not read is left out.
+            logger.warning(
+                "practice: the Live day run of answer %s could not be read (%s)",
+                answer.id,
+                type(error).__name__,
             )
-            .values(done_at=moment)
-            .execution_options(synchronize_session=False)
-        )
+            live_lines = []
+        system, prompt = build_feedback_prompt(problem, reading, reasoning, live_lines)
+        opened = _Open(state.user, day, answer.id, system, prompt, input_sha256(prompt))
+        await design.mark_done(session, state.user, day, moment)
         await session.commit()
     return opened
 
