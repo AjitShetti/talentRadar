@@ -1,0 +1,35 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "payroll-api", "kind": "service", "label": "Payroll API", "knobs": { "instances": 2, "autoscale_max": 4, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": true } },
+      { "id": "transfer-queue", "kind": "queue", "label": "Transfer queue", "knobs": { "durable": true, "max_backlog": 100000 } },
+      { "id": "transferer", "kind": "worker", "label": "Transfer worker", "knobs": { "instances": 2, "autoscale_max": 6, "retries": 3, "dedupe": true } },
+      { "id": "ledger", "kind": "database", "label": "Ledger", "knobs": { "size": "S", "standby": false } },
+      { "id": "bank", "kind": "outside", "label": "Bank API", "knobs": {}, "outside": "bank" }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "payroll-api"],
+      ["payroll-api", "transfer-queue"],
+      ["transfer-queue", "transferer"],
+      ["transferer", "ledger"],
+      ["transferer", "bank"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "payroll-api", "kind": "service", "label": "Payroll API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "ledger", "kind": "database", "label": "Ledger", "knobs": { "size": "M", "standby": false } },
+      { "id": "bank", "kind": "outside", "label": "Bank API", "knobs": {}, "outside": "bank" }
+    ],
+    "calls": [
+      ["users", "payroll-api"],
+      ["payroll-api", "ledger"],
+      ["payroll-api", "bank"]
+    ]
+  },
+  "naive_breaks": ["once", "kept", "paid"]
+}

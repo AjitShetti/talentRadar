@@ -26,5 +26,38 @@
     "How updates get to the browser, and why that way.",
     "How the client state is kept together, so that the tile and the list agree.",
     "What each failure looks like to the owner."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 2714,
+    "window": ["18:00", "22:00"],
+    "users": { "timeout_ms": 3000, "retries": 0, "retry_after_ms": 0 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "tile", "label": "Open dashboards ask for their tiles", "op": "read",
+        "rate": [["18:00", 550], ["19:00", 900], ["20:30", 1050], ["22:00", 650]],
+        "noise": 0.1, "hit_by_gb": [[1, 0.9], [2, 0.96], [4, 0.985]]
+      },
+      {
+        "id": "sale", "label": "A sale is rung up at a counter", "op": "write", "must_store": true,
+        "rate": [["18:00", 40], ["19:00", 90], ["20:30", 120], ["22:00", 50]],
+        "noise": 0.1, "work": { "database": 3 }
+      }
+    ],
+    "events": [
+      { "id": "festival", "at": "19:10", "kind": "spike", "flow": "tile", "factor": 1.6, "for_s": 1800, "label": "A festival evening: more owners keep their dashboards open" },
+      { "id": "reconnect", "at": "20:00", "kind": "spike", "flow": "tile", "factor": 1.8, "for_s": 120, "label": "A network drop ends and every open dashboard asks at once" },
+      { "id": "api-dies", "at": "21:00", "kind": "kill", "target": "service", "for_s": 120, "label": "An API server dies" },
+      { "id": "cache-restart", "at": "21:20", "kind": "cache_flush", "for_s": 300, "label": "The cache restarts during a deploy" }
+    ],
+    "checks": [
+      { "id": "appears", "kind": "delay", "flow": "sale", "within_s": 5, "label": "A sale is in the tile figures within 5 s, so the tile shows it within 10 s", "must_handle": 0 },
+      { "id": "tiles-fast", "kind": "latency", "flow": "tile", "p99_ms": 800, "label": "A tile answers within 0.8 s" },
+      { "id": "restart-ok", "kind": "errors", "flow": "tile", "during": "cache-restart", "max_share": 0.02, "label": "Tiles keep answering while the cache refills" },
+      { "id": "herd-ok", "kind": "errors", "flow": "tile", "during": "reconnect", "max_share": 0.02, "label": "Tiles keep answering when every dashboard reconnects at once" },
+      { "id": "kill-ok", "kind": "errors", "flow": "tile", "during": "api-dies", "max_share": 0.02, "of_window": 0.4, "label": "Tiles are served again within a minute when an API server dies" },
+      { "id": "cost", "kind": "budget", "inr": 48000, "label": "Runs for ₹48,000 a month or less" }
+    ]
+  }
 }

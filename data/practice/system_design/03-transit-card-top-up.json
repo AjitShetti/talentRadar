@@ -51,7 +51,7 @@
     "checks": [
       { "id": "once", "kind": "duplicates", "flow": "topup", "label": "A rider who presses Pay twice is charged once", "must_handle": 0 },
       { "id": "kept", "kind": "stored", "flow": "topup", "during": "gateway-down", "max_share": 0.01, "label": "No top-up is lost or turned away while Kaveripay is down", "must_handle": 1 },
-      { "id": "credited", "kind": "delay", "flow": "topup", "within_s": 900, "label": "Every paid top-up is credited within 15 minutes", "must_handle": 1 },
+      { "id": "credited", "kind": "delay", "flow": "topup", "within_s": 900, "label": "Every paid top-up is credited within 15 minutes" },
       { "id": "pay-fast", "kind": "latency", "flow": "topup", "p99_ms": 2000, "label": "Pay answers within 2 s, whatever Kaveripay is doing" },
       { "id": "cost", "kind": "budget", "inr": 30000, "label": "Runs for ₹30,000 a month or less" }
     ]

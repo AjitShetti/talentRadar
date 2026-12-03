@@ -20,8 +20,21 @@ from domain.practice_topics import Track
 from services.practice.design_catalogue import DESIGN_DIR, load_problems, parse_problem
 
 FILES = sorted(Path(DESIGN_DIR).glob("*.json"))
-#: The problems that run live from the first release; more are added as their scenarios are written.
-LAUNCH = ("lunch-rush-order-status", "transit-card-top-up", "partner-api-limits")
+#: The twelve problems that run live from the first release.
+LAUNCH = (
+    "lunch-rush-order-status",
+    "transit-card-top-up",
+    "partner-api-limits",
+    "fraud-score-at-checkout",
+    "clickstream-to-warehouse",
+    "college-fest-tickets",
+    "live-sales-tile",
+    "webhooks-that-arrive",
+    "otp-abuse",
+    "mock-test-rankings",
+    "big-report-exports",
+    "monthly-salary-run",
+)
 REAL_COMPANIES = (
     "Flipkart",
     "Swiggy",

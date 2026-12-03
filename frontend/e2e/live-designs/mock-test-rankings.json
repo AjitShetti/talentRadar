@@ -1,0 +1,32 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "cdn", "kind": "cdn", "label": "CDN", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "rank-api", "kind": "service", "label": "Rank API", "knobs": { "instances": 7, "autoscale_max": 12, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "rank-cache", "kind": "cache", "label": "Rank cache", "knobs": { "size_gb": 2 } },
+      { "id": "exam-db", "kind": "database", "label": "Exam DB", "knobs": { "size": "L", "standby": false } }
+    ],
+    "calls": [
+      ["users", "cdn"],
+      ["cdn", "lb"],
+      ["lb", "rank-api"],
+      ["rank-api", "rank-cache"],
+      ["rank-cache", "exam-db"],
+      ["rank-api", "exam-db"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "rank-api", "kind": "service", "label": "Rank API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "exam-db", "kind": "database", "label": "Exam DB", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "rank-api"],
+      ["rank-api", "exam-db"]
+    ]
+  },
+  "naive_breaks": ["rank-ready", "rank-fast", "board-ok", "fix-ok"]
+}

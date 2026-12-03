@@ -26,5 +26,31 @@
     "How merchants are isolated from each other.",
     "The payload and its headers, including how the signature works.",
     "What the merchant's delivery log looks like."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 8402,
+    "window": ["18:00", "23:00"],
+    "users": { "timeout_ms": 3000, "retries": 2, "retry_after_ms": 1000 },
+    "outside": [
+      { "id": "merchants", "label": "Merchants' servers", "takes": ["writes"], "capacity": 1500, "latency_ms": 150 }
+    ],
+    "flows": [
+      {
+        "id": "notify", "label": "A payment succeeds and its merchant is told", "op": "write", "must_store": true,
+        "rate": [["18:00", 50], ["19:30", 90], ["21:00", 140], ["22:30", 80], ["23:00", 50]],
+        "noise": 0.1
+      }
+    ],
+    "events": [
+      { "id": "merchants-slow", "at": "20:30", "kind": "slow", "target": "outside", "outside": "merchants", "factor": 3, "for_s": 1200, "label": "Merchants' servers slow down in the evening rush" },
+      { "id": "merchants-down", "at": "21:40", "kind": "outside_down", "outside": "merchants", "for_s": 1500, "label": "Merchants' servers stop answering" }
+    ],
+    "checks": [
+      { "id": "on-time", "kind": "delay", "flow": "notify", "during": "merchants-slow", "within_s": 120, "label": "Webhooks still arrive within 2 minutes while merchants' servers are slow" },
+      { "id": "kept", "kind": "stored", "flow": "notify", "during": "merchants-down", "max_share": 0.01, "label": "No webhook is dropped while merchants' servers are down", "must_handle": 1 },
+      { "id": "pay-fast", "kind": "latency", "flow": "notify", "p99_ms": 300, "label": "Payments are not slowed by notifying merchants" },
+      { "id": "cost", "kind": "budget", "inr": 50000, "label": "Runs for ₹50,000 a month or less" }
+    ]
+  }
 }

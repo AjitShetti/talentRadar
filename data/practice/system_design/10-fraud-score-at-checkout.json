@@ -26,5 +26,34 @@
     "Where recent-behaviour features are computed and kept.",
     "What happens when the model service is slow or down.",
     "How a new model goes live, and how you judge it when outcomes are weeks away."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 6149,
+    "window": ["19:00", "23:00"],
+    "users": { "timeout_ms": 500, "retries": 0, "retry_after_ms": 0 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "score", "label": "Checkout asks for a fraud score", "op": "read",
+        "rate": [["19:00", 60], ["20:00", 110], ["20:19", 120], ["20:20", 330], ["20:35", 330], ["20:36", 130], ["21:00", 170], ["22:00", 130], ["23:00", 50]],
+        "noise": 0.1, "hit_by_gb": [[1, 0.85], [2, 0.93], [4, 0.97], [8, 0.995]]
+      },
+      {
+        "id": "decide", "label": "Each decision is written down", "op": "write", "must_store": true,
+        "rate": [["19:00", 60], ["20:00", 110], ["20:19", 120], ["20:20", 330], ["20:35", 330], ["20:36", 130], ["21:00", 170], ["22:00", 130], ["23:00", 50]],
+        "noise": 0.1
+      }
+    ],
+    "events": [
+      { "id": "db-slow", "at": "21:10", "kind": "slow", "target": "database", "factor": 8, "for_s": 1200, "label": "A retraining job slows the feature database" },
+      { "id": "db-down", "at": "22:05", "kind": "db_down", "for_s": 240, "label": "The database's primary fails" }
+    ],
+    "checks": [
+      { "id": "fast", "kind": "latency", "flow": "score", "p99_ms": 100, "label": "A score arrives within 100 ms", "must_handle": 0 },
+      { "id": "rules", "kind": "errors", "flow": "score", "max_share": 0.02, "of_window": 0.99, "label": "At most 2 payments in 100 fall back to simple rules", "must_handle": 0 },
+      { "id": "explain", "kind": "stored", "flow": "decide", "during": "db-down", "max_share": 0.01, "label": "Every decision is kept so it can be explained later, even while the database is down", "must_handle": 3 },
+      { "id": "cost", "kind": "budget", "inr": 56000, "label": "Runs for ₹56,000 a month or less" }
+    ]
+  }
 }

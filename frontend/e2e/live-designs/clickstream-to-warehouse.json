@@ -1,0 +1,31 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "collector", "kind": "service", "label": "Event collector", "knobs": { "instances": 2, "autoscale_max": 6, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": true } },
+      { "id": "events-queue", "kind": "queue", "label": "Events queue", "knobs": { "durable": true, "max_backlog": 500000 } },
+      { "id": "loader", "kind": "worker", "label": "Warehouse loader", "knobs": { "instances": 5, "autoscale_max": 12, "retries": 3, "dedupe": false } },
+      { "id": "warehouse", "kind": "database", "label": "Warehouse", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "collector"],
+      ["collector", "events-queue"],
+      ["events-queue", "loader"],
+      ["loader", "warehouse"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "collector", "kind": "service", "label": "Event collector", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "warehouse", "kind": "database", "label": "Warehouse", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "collector"],
+      ["collector", "warehouse"]
+    ]
+  },
+  "naive_breaks": ["once", "kept", "ready"]
+}

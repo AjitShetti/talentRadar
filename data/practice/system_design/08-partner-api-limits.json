@@ -59,7 +59,7 @@
     ],
     "checks": [
       { "id": "sale-ok", "kind": "errors", "flow": "sale", "during": "sale-starts", "max_share": 0.01, "label": "A paying partner's sale-day burst is accepted", "must_handle": 2 },
-      { "id": "book-ok", "kind": "errors", "flow": "book", "during": "polling-loop", "max_share": 0.01, "label": "Shipments are still booked while one partner polls in a loop", "must_handle": 3 },
+      { "id": "book-ok", "kind": "errors", "flow": "book", "during": "polling-loop", "max_share": 0.01, "label": "Shipments are still booked while one partner polls in a loop" },
       { "id": "track-ok", "kind": "errors", "flow": "track", "during": "polling-loop", "max_share": 0.01, "label": "Other partners can still look up shipments while one partner polls in a loop" },
       { "id": "cost", "kind": "budget", "inr": 30000, "label": "Runs for ₹30,000 a month or less" }
     ]

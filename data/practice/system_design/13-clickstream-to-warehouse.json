@@ -26,5 +26,32 @@
     "How storage is laid out, and what it costs.",
     "How late and duplicate events are treated.",
     "Where a broken schema is caught, and who hears about it."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 3318,
+    "window": ["18:00", "23:00"],
+    "users": { "timeout_ms": 10000, "retries": 3, "retry_after_ms": 5000 },
+    "outside": [],
+    "flows": [
+      {
+        "id": "batch", "label": "Phones send a batch of events", "op": "write", "must_store": true,
+        "effect": "money", "repeat_share": 0.04,
+        "rate": [["18:00", 70], ["19:30", 130], ["20:30", 200], ["22:00", 120], ["23:00", 60]],
+        "noise": 0.1
+      }
+    ],
+    "events": [
+      { "id": "dinner-rush", "at": "20:10", "kind": "spike", "flow": "batch", "factor": 1.6, "for_s": 1200, "label": "Everyone orders dinner at once" },
+      { "id": "loader-dies", "at": "20:20", "kind": "kill", "target": "worker", "for_s": 120, "label": "A loader dies in the middle of the rush" },
+      { "id": "warehouse-down", "at": "21:15", "kind": "db_down", "for_s": 900, "label": "The warehouse is down for maintenance that overruns" },
+      { "id": "late-phones", "at": "22:20", "kind": "spike", "flow": "batch", "factor": 3, "for_s": 360, "label": "Phones that lost signal reconnect and send hours of events" }
+    ],
+    "checks": [
+      { "id": "once", "kind": "duplicates", "flow": "batch", "label": "An event sent twice is counted once", "must_handle": 1 },
+      { "id": "kept", "kind": "stored", "flow": "batch", "during": "warehouse-down", "max_share": 0.01, "label": "No batch is lost or turned away while the warehouse is down" },
+      { "id": "ready", "kind": "delay", "flow": "batch", "within_s": 3600, "label": "Every event is in the warehouse within an hour" },
+      { "id": "cost", "kind": "budget", "inr": 45000, "label": "Runs for ₹45,000 a month or less" }
+    ]
+  }
 }

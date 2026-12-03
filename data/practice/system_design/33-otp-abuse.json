@@ -26,5 +26,39 @@
     "What a real customer experiences when they hit one.",
     "The signals you watch, and who gets told.",
     "The fallback if the SMS provider goes down."
-  ]
+  ],
+  "live": {
+    "version": 1,
+    "seed": 5521,
+    "window": ["18:00", "22:00"],
+    "users": { "timeout_ms": 5000, "retries": 1, "retry_after_ms": 2000 },
+    "outside": [
+      { "id": "sms", "label": "SMS gateway", "takes": ["writes"], "capacity": 120, "latency_ms": 700 }
+    ],
+    "flows": [
+      {
+        "id": "otp", "label": "Customers ask for a login code", "op": "write",
+        "rate": [["18:00", 10], ["19:00", 22], ["20:00", 38], ["21:00", 20], ["22:00", 8]],
+        "noise": 0.1
+      },
+      {
+        "id": "office", "label": "People behind one shared office network ask for codes", "op": "write", "callers": 2,
+        "rate": [["18:00", 4], ["20:00", 12], ["22:00", 4]],
+        "noise": 0.1
+      },
+      {
+        "id": "bot", "label": "A bot asks for codes for premium-rate numbers", "op": "write", "callers": 4, "abuse": true,
+        "rate": [["18:00", 1500]],
+        "noise": 0.05
+      }
+    ],
+    "events": [
+      { "id": "bot-run", "at": "19:30", "kind": "abuse", "flow": "bot", "for_s": 2400, "label": "A bot starts asking for codes" }
+    ],
+    "checks": [
+      { "id": "codes-fast", "kind": "delay", "flow": "otp", "during": "bot-run", "within_s": 5, "label": "A real customer's code is sent within 5 s while the bot runs", "must_handle": 0 },
+      { "id": "office-ok", "kind": "errors", "flow": "office", "during": "bot-run", "max_share": 0.01, "label": "People behind a shared office network are not locked out", "must_handle": 1 },
+      { "id": "cost", "kind": "budget", "inr": 20000, "label": "Runs for ₹20,000 a month or less" }
+    ]
+  }
 }

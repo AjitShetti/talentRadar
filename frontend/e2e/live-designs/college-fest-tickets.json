@@ -1,0 +1,38 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "cdn", "kind": "cdn", "label": "CDN", "knobs": {} },
+      { "id": "limiter", "kind": "rate_limiter", "label": "Rate limiter", "knobs": { "limit_per_caller": 3 } },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "tickets-api", "kind": "service", "label": "Tickets API", "knobs": { "instances": 4, "autoscale_max": 10, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "page-cache", "kind": "cache", "label": "Page cache", "knobs": { "size_gb": 2 } },
+      { "id": "orders-queue", "kind": "queue", "label": "Orders queue", "knobs": { "durable": true, "max_backlog": 1000000 } },
+      { "id": "order-worker", "kind": "worker", "label": "Order worker", "knobs": { "instances": 8, "autoscale_max": 10, "retries": 3, "dedupe": false } },
+      { "id": "tickets-db", "kind": "database", "label": "Tickets DB", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "cdn"],
+      ["cdn", "limiter"],
+      ["limiter", "lb"],
+      ["lb", "tickets-api"],
+      ["tickets-api", "page-cache"],
+      ["page-cache", "tickets-db"],
+      ["tickets-api", "orders-queue"],
+      ["orders-queue", "order-worker"],
+      ["order-worker", "tickets-db"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "tickets-api", "kind": "service", "label": "Tickets API", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "tickets-db", "kind": "database", "label": "Tickets DB", "knobs": { "size": "M", "standby": false } }
+    ],
+    "calls": [
+      ["users", "tickets-api"],
+      ["tickets-api", "tickets-db"]
+    ]
+  },
+  "naive_breaks": ["answer-fast", "settled", "bots-held", "site-up", "kept"]
+}

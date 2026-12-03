@@ -1,0 +1,35 @@
+{
+  "reference": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "lb", "kind": "load_balancer", "label": "Load balancer", "knobs": {} },
+      { "id": "intake", "kind": "service", "label": "Event intake", "knobs": { "instances": 2, "autoscale_max": 4, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "hook-queue", "kind": "queue", "label": "Webhook queue", "knobs": { "durable": true, "max_backlog": 500000 } },
+      { "id": "deliverer", "kind": "worker", "label": "Deliverer", "knobs": { "instances": 8, "autoscale_max": 16, "retries": 3, "dedupe": false } },
+      { "id": "delivery-log", "kind": "database", "label": "Delivery log", "knobs": { "size": "M", "standby": false } },
+      { "id": "merchants", "kind": "outside", "label": "Merchants' servers", "knobs": {}, "outside": "merchants" }
+    ],
+    "calls": [
+      ["users", "lb"],
+      ["lb", "intake"],
+      ["intake", "hook-queue"],
+      ["hook-queue", "deliverer"],
+      ["deliverer", "delivery-log"],
+      ["deliverer", "merchants"]
+    ]
+  },
+  "naive": {
+    "parts": [
+      { "id": "users", "kind": "users", "label": "Users", "knobs": {} },
+      { "id": "intake", "kind": "service", "label": "Event intake", "knobs": { "instances": 2, "autoscale_max": null, "timeout_ms": 2000, "retries": 0, "shed": false, "dedupe": false } },
+      { "id": "delivery-log", "kind": "database", "label": "Delivery log", "knobs": { "size": "M", "standby": false } },
+      { "id": "merchants", "kind": "outside", "label": "Merchants' servers", "knobs": {}, "outside": "merchants" }
+    ],
+    "calls": [
+      ["users", "intake"],
+      ["intake", "delivery-log"],
+      ["intake", "merchants"]
+    ]
+  },
+  "naive_breaks": ["kept", "pay-fast"]
+}

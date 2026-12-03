@@ -6,6 +6,8 @@ import { runDay } from '../lib/live/engine'
 import { clampKnobs } from '../lib/live/parts'
 import { validateScenario } from '../lib/live/scenario'
 import type { DesignGraph, DesignPart, Knobs, LiveScenario, PartKind, RunResult } from '../lib/live/types'
+import { graph } from './live-test-kit'
+import type { PartSpec } from './live-test-kit'
 
 /**
  * The scenarios the problems ship (spec 7), run against the two designs each one is proven with.
@@ -27,7 +29,11 @@ const PROBLEMS = join(__dirname, '..', '..', 'data', 'practice', 'system_design'
 const DESIGNS = join(__dirname, 'live-designs')
 
 /** The problems that run live from the first release (spec 7). Add a slug here as its scenario is written. */
-const LAUNCH = ['lunch-rush-order-status', 'transit-card-top-up', 'partner-api-limits']
+const LAUNCH = [
+  'lunch-rush-order-status', 'transit-card-top-up', 'partner-api-limits',
+  'fraud-score-at-checkout', 'clickstream-to-warehouse', 'college-fest-tickets', 'live-sales-tile',
+  'webhooks-that-arrive', 'otp-abuse', 'mock-test-rankings', 'big-report-exports', 'monthly-salary-run',
+]
 
 type Fixture = {
   reference: Omit<DesignGraph, 'warnings'>
@@ -73,7 +79,7 @@ function broken(run: RunResult): string[] {
 const live = problems().filter(problem => problem.live !== undefined)
 
 test.describe('launch scenarios', () => {
-  test('the three launch problems carry a live block', () => {
+  test('the twelve launch problems carry a live block', () => {
     const slugs = live.map(problem => problem.slug)
     for (const slug of LAUNCH) expect(slugs, `${slug} has no live block`).toContain(slug)
   })
@@ -204,6 +210,11 @@ function calling(design: DesignGraph, ...more: [string, string][]): DesignGraph 
   return { ...design, calls: [...design.calls, ...more] }
 }
 
+/** The design with more parts (each at its defaults but for what is said) and the arrows that join them. */
+function adding(design: DesignGraph, parts: PartSpec[], ...more: [string, string][]): DesignGraph {
+  return { ...design, parts: [...design.parts, ...graph(parts, []).parts], calls: [...design.calls, ...more] }
+}
+
 type Lesson = {
   what: string
   change: (reference: DesignGraph) => DesignGraph
@@ -265,6 +276,125 @@ const LESSONS: Record<string, Lesson[]> = {
     {
       what: 'no limiter, a fleet big enough to serve the polling loop',
       change: d => setting(setting(setting(calling(without(d, 'limiter'), ['users', 'lb']), 'partner-api', { instances: 12, autoscale_max: 20 }), 'track-cache', { size_gb: 4 }), 'freight-db', { size: 'L' }),
+      breaks: ['cost'],
+      only: true,
+    },
+  ],
+  'fraud-score-at-checkout': [
+    { what: 'a feature cache of 7 GB, just short of the hot features', change: d => setting(d, 'feature-cache', { size_gb: 7 }), breaks: ['fast'], only: true },
+    { what: 'a feature cache of 1 GB', change: d => setting(d, 'feature-cache', { size_gb: 1 }), breaks: ['fast', 'rules'], only: true },
+    { what: 'one scoring server to start with', change: d => setting(d, 'scoring-api', { instances: 1 }), breaks: ['fast', 'rules'], only: true },
+    {
+      what: 'decisions written straight to the database, with no queue',
+      change: d => calling(without(d, 'decision-queue', 'log-worker'), ['scoring-api', 'feature-db']),
+      breaks: ['explain'],
+      only: true,
+    },
+    {
+      what: 'a fleet sized for the peak and paid for all day',
+      change: d => setting(setting(d, 'scoring-api', { instances: 8, autoscale_max: null }), 'log-worker', { instances: 8, autoscale_max: null }),
+      breaks: ['cost'],
+      only: true,
+    },
+  ],
+  'clickstream-to-warehouse': [
+    { what: 'no dedupe by event id', change: d => setting(d, 'collector', { dedupe: false }), breaks: ['once'], only: true },
+    { what: 'a queue that holds only 100,000 batches', change: d => setting(d, 'events-queue', { max_backlog: 100000 }), breaks: ['kept'], only: true },
+    { what: 'five loaders and no autoscaling', change: d => setting(d, 'loader', { instances: 5, autoscale_max: null }), breaks: ['ready'], only: true },
+    {
+      what: 'a fleet sized for the peak and paid for all day',
+      change: d => setting(setting(d, 'collector', { instances: 6, autoscale_max: null }), 'loader', { instances: 12, autoscale_max: null }),
+      breaks: ['cost'],
+      only: true,
+    },
+  ],
+  'college-fest-tickets': [
+    { what: 'no CDN in front of the site', change: d => calling(without(d, 'cdn'), ['users', 'limiter']), breaks: ['site-up'] },
+    { what: 'no rate limiter', change: d => calling(without(d, 'limiter'), ['cdn', 'lb']), breaks: ['bots-held'] },
+    { what: 'a limit of 20 a second for each caller', change: d => setting(d, 'limiter', { limit_per_caller: 20 }), breaks: ['bots-held'] },
+    {
+      what: 'orders written straight to the database, with no queue',
+      change: d => calling(without(d, 'orders-queue', 'order-worker'), ['tickets-api', 'tickets-db']),
+      breaks: ['answer-fast', 'kept'],
+    },
+    { what: 'two API servers to start with', change: d => setting(d, 'tickets-api', { instances: 2 }), breaks: ['answer-fast'] },
+    { what: 'four order workers, six at most', change: d => setting(d, 'order-worker', { instances: 4, autoscale_max: 6 }), breaks: ['settled'], only: true },
+    {
+      what: 'a fleet sized for the peak and paid for all day',
+      change: d => setting(setting(setting(d, 'tickets-api', { instances: 10, autoscale_max: null }), 'order-worker', { instances: 12, autoscale_max: null }), 'tickets-db', { size: 'L' }),
+      breaks: ['cost'],
+      only: true,
+    },
+  ],
+  'live-sales-tile': [
+    { what: 'no cache between the API and the database', change: d => without(d, 'tile-cache'), breaks: ['tiles-fast', 'restart-ok'] },
+    { what: 'four API servers to start with', change: d => setting(d, 'dash-api', { instances: 4 }), breaks: ['tiles-fast'], only: true },
+    { what: 'no load balancer', change: d => calling(without(d, 'lb'), ['users', 'dash-api']), breaks: ['kill-ok'], only: true },
+    {
+      what: 'sales behind a queue with one worker',
+      change: d => adding(setting(d, 'dash-api', {}), [['sale-queue', 'queue'], ['sale-worker', 'worker', { instances: 1, autoscale_max: null }]], ['dash-api', 'sale-queue'], ['sale-queue', 'sale-worker'], ['sale-worker', 'shop-db']),
+      breaks: ['appears'],
+      only: true,
+    },
+    { what: 'an API fleet sized for the peak and paid for all day', change: d => setting(d, 'dash-api', { instances: 14, autoscale_max: null }), breaks: ['cost'], only: true },
+  ],
+  'webhooks-that-arrive': [
+    { what: 'a queue that holds only 100,000 webhooks', change: d => setting(d, 'hook-queue', { max_backlog: 100000 }), breaks: ['kept'], only: true },
+    { what: 'four deliverers and no autoscaling', change: d => setting(d, 'deliverer', { instances: 4, autoscale_max: null }), breaks: ['on-time'], only: true },
+    {
+      what: "no queue: a big intake fleet calls the merchants' servers itself",
+      change: d => calling(without(setting(d, 'intake', { instances: 12, autoscale_max: null }), 'hook-queue', 'deliverer'), ['intake', 'delivery-log'], ['intake', 'merchants']),
+      breaks: ['kept', 'pay-fast'],
+      only: true,
+    },
+    { what: 'deliverers paid for all day', change: d => setting(d, 'deliverer', { instances: 16, autoscale_max: null }), breaks: ['cost'], only: true },
+  ],
+  'otp-abuse': [
+    { what: 'the limiter left at its default of 20 a second', change: d => setting(d, 'limiter', { limit_per_caller: 20 }), breaks: ['codes-fast', 'office-ok'], only: true },
+    { what: 'a limit of 3 a second', change: d => setting(d, 'limiter', { limit_per_caller: 3 }), breaks: ['office-ok'], only: true },
+    { what: 'no rate limiter', change: d => calling(without(d, 'limiter'), ['users', 'lb']), breaks: ['codes-fast', 'office-ok'], only: true },
+    { what: 'an API fleet paid for all day', change: d => setting(d, 'login-api', { instances: 20, autoscale_max: null }), breaks: ['cost'], only: true },
+  ],
+  'mock-test-rankings': [
+    { what: 'no CDN in front of the boards', change: d => calling(without(d, 'cdn'), ['users', 'lb']), breaks: ['board-ok'] },
+    { what: 'no cache for ranks', change: d => without(d, 'rank-cache'), breaks: ['rank-fast'] },
+    { what: 'a database of size M', change: d => setting(d, 'exam-db', { size: 'M' }), breaks: ['rank-ready'] },
+    { what: 'three API servers to start with', change: d => setting(d, 'rank-api', { instances: 3 }), breaks: ['rank-fast'] },
+    {
+      what: 'a fleet sized for the peak and paid for all day',
+      change: d => setting(setting(d, 'rank-api', { instances: 12, autoscale_max: null }), 'exam-db', { size: 'L', standby: true }),
+      breaks: ['cost'],
+      only: true,
+    },
+  ],
+  'big-report-exports': [
+    { what: 'no rate limiter', change: d => calling(without(d, 'limiter'), ['users', 'lb']), breaks: ['fair'], only: true },
+    { what: 'one exporter', change: d => setting(d, 'exporter', { instances: 1 }), breaks: ['ready', 'fair'], only: true },
+    { what: 'six exporters', change: d => setting(d, 'exporter', { instances: 6 }), breaks: ['product-fast'] },
+    {
+      what: 'exports run in the request, with no queue',
+      change: d => calling(without(d, 'export-queue', 'exporter'), ['app', 'main-db']),
+      breaks: ['leave', 'product-fast'],
+    },
+    { what: 'an app fleet sized for the peak and paid for all day', change: d => setting(d, 'app', { instances: 8, autoscale_max: null }), breaks: ['cost'], only: true },
+  ],
+  'monthly-salary-run': [
+    {
+      what: 'no dedupe by request id',
+      change: d => setting(setting(d, 'payroll-api', { dedupe: false }), 'transferer', { dedupe: false }),
+      breaks: ['once'],
+      only: true,
+    },
+    { what: 'a queue that holds only 1,000 transfers', change: d => setting(d, 'transfer-queue', { max_backlog: 1000 }), breaks: ['kept'], only: true },
+    {
+      what: 'no queue: the API sends the transfers itself',
+      change: d => calling(without(d, 'transfer-queue', 'transferer'), ['payroll-api', 'ledger'], ['payroll-api', 'bank']),
+      breaks: ['kept', 'paid'],
+      only: true,
+    },
+    {
+      what: 'a fleet sized for the peak and paid for all day',
+      change: d => setting(setting(d, 'payroll-api', { instances: 8, autoscale_max: null }), 'transferer', { instances: 10, autoscale_max: null }),
       breaks: ['cost'],
       only: true,
     },
