@@ -573,7 +573,8 @@ async def test_the_same_run_is_not_read_twice_and_a_changed_one_is(
     assert chat.await_count == 1
     assert (await the_answer(db)).input_hash == first
     # A different result is a different input.
-    await design.record_run(asha, slug, broken_run(cost_inr=52000), minutes(5))
+    over = breaking(broken_run(cost_inr=52000), "cost", worst_at=None, worst_value=52000)
+    await design.record_run(asha, slug, over, minutes(5))
     await design_feedback.request_feedback(asha, slug, now=minutes(6))
     assert chat.await_count == 2
     assert "Cost ₹52,000 a month of ₹45,000." in last_prompt(chat)[1]
@@ -618,6 +619,30 @@ async def test_a_problem_that_lost_its_scenario_since_the_run_gets_no_lines(
     )
     await design_feedback.request_feedback(asha, slug, now=minutes(2))
     assert "Live day" not in last_prompt(chat)[1]
+
+
+async def test_a_run_that_cannot_be_read_gives_feedback_without_lines_and_a_warning(
+    asha: str,
+    chat: AsyncMock,
+    live: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The domain rule no longer swallows an error: the call site does, and says so with ids only."""
+
+    def unreadable(*_args: Any) -> list[str]:
+        raise ValueError("a stored run nobody could have written")
+
+    slug = await drawn_live(asha)
+    await design.record_run(asha, slug, broken_run(), minutes(1))
+    monkeypatch.setattr(design_feedback, "current_run_lines", unreadable)
+    with caplog.at_level("WARNING", logger="services.practice.design_feedback"):
+        await design_feedback.request_feedback(asha, slug, now=minutes(2))
+    assert "Live day" not in last_prompt(chat)[1]
+    (warning,) = [r for r in caplog.records if "run of answer" in r.getMessage()]
+    assert "ValueError" in warning.getMessage()
+    assert "nobody could have written" not in warning.getMessage()
+    assert asha not in warning.getMessage()
 
 
 async def test_the_prompt_version_is_the_one_the_live_lines_arrived_with(

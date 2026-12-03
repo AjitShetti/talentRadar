@@ -12,7 +12,9 @@ Opening, saving and reading a system design answer (spec 4.5). No model call hap
   request finds the row and goes on.
 * **A Live day run** is posted after the page has saved the drawing (:func:`record_run`). It is
   stored beside the drawing it ran, with a hash of that drawing's parts, so a drawing saved
-  afterwards makes the run read as an earlier one. A stored run marks the day done, as feedback does.
+  afterwards makes the run read as an earlier one. A stored run of a drawing somebody designed (a
+  part of their own and a call between parts) marks the day done, as feedback does; a run of the
+  starting parts alone is stored and counts nothing.
 * **Retention.** The drawing, the reasoning and the run go after 180 days and the row after 400.
 """
 
@@ -29,7 +31,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from domain.practice_design import MAX_REASONING_CHARS, DesignProblem, scene_refusal, without_nul
-from domain.practice_live import LiveRunError, live_run_view, parse_run, parts_hash, run_view
+from domain.practice_live import (
+    LiveRunError,
+    has_a_design,
+    live_run_view,
+    parse_run,
+    parts_hash,
+    run_view,
+)
 from domain.practice_schedule import answer_open, ist_day
 from services.cache_backend import CacheBackend
 from services.practice import daily
@@ -325,8 +334,9 @@ async def mark_done(session: AsyncSession, user: uuid.UUID, day: date, moment: d
 async def record_run(
     user_id: str, slug: str, body: dict[str, Any], now: datetime | None = None
 ) -> dict[str, Any]:
-    """Store a Live day run on the open answer to ``slug``, and mark the day done. Returns the run
-    as the page gets it, ``current`` true.
+    """Store a Live day run on the open answer to ``slug``, and mark the day done when the drawing
+    is a design (:func:`domain.practice_live.has_a_design`). Returns the run as the page gets it,
+    ``current`` true.
 
     404 for a problem with no Live day or an answer that is not the caller's, 409 when the answer
     has closed, 422 for a run that does not check out (:func:`domain.practice_live.parse_run`) or a
@@ -372,12 +382,10 @@ async def record_run(
             summary = parse_run(body, problem.live, scene)
         except LiveRunError as error:
             raise PracticeInvalid(str(error)) from error
-        before = answer.live_run
-        runs = before.get("runs") if isinstance(before, dict) else None
         stored = {
             **summary,
             "at": _iso(moment),
-            "runs": (runs if isinstance(runs, int) else 0) + 1,
+            "runs": _runs_before(answer.live_run) + 1,
             "parts_hash": parts_hash(scene),
         }
         await session.execute(
@@ -387,9 +395,21 @@ async def record_run(
             .values(live_run=stored, updated_at=PracticeDesignAnswer.updated_at)
             .execution_options(synchronize_session=False)
         )
-        await mark_done(session, state.user, day, moment)
+        # The run is kept either way. Only a drawing somebody designed counts the day: a board of
+        # the parts the page places (and autosaves) would otherwise be credited for a press of Run.
+        if has_a_design(scene):
+            await mark_done(session, state.user, day, moment)
         await session.commit()
     return run_view(stored, problem.live, scene)
+
+
+def _runs_before(stored: object) -> int:
+    """How many runs the answer had: a stored count that is not a positive whole number (a row
+    edited by hand) is none, so the next run is the first and never a count the page cannot read."""
+    runs = stored.get("runs") if isinstance(stored, dict) else None
+    if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
+        return 0
+    return runs
 
 
 async def prune_answers(moment: datetime) -> int:

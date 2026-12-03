@@ -41,6 +41,7 @@ from domain.practice_live import (
     LIVE_PART_KINDS,
     StoredRunError,
     clamp_knobs,
+    has_a_design,
     live_run_view,
     parse_run,
     parts_hash,
@@ -566,7 +567,33 @@ def test_a_cost_that_is_not_a_whole_number_of_rupees_up_to_ten_million_is_refuse
 
 def test_the_cost_limits_are_allowed() -> None:
     assert parsed(run_body(cost_inr=0))["cost_inr"] == 0
-    assert parsed(run_body(cost_inr=10_000_000))["cost_inr"] == 10_000_000
+    over = breaking(run_body(cost_inr=10_000_000), "cost", worst_at=None, worst_value=10_000_000)
+    assert parsed(over)["cost_inr"] == 10_000_000
+
+
+def test_a_budget_verdict_that_is_not_the_cost_against_the_budget_is_refused() -> None:
+    """The verdict is arithmetic: the cost against the scenario's budget, at one rupee over."""
+    # Held, but the cost is over the budget.
+    refuse(lambda b: b.update(cost_inr=BUDGET + 1), "budget check")
+    # Broke, but the cost is within the budget.
+    refuse(
+        lambda b: b.update(
+            checks=[{**c, "held": False} if c["id"] == "cost" else c for c in b["checks"]]
+        ),
+        "budget check",
+    )
+
+
+def test_a_budget_verdict_that_is_the_cost_against_the_budget_is_accepted_at_the_edge() -> None:
+    assert parsed(run_body(cost_inr=BUDGET))["cost_inr"] == BUDGET  # exactly the budget holds
+    over = breaking(run_body(cost_inr=BUDGET + 1), "cost", worst_at=None, worst_value=BUDGET + 1)
+    assert parsed(over)["cost_inr"] == BUDGET + 1  # one rupee over breaks
+
+
+def test_a_refused_budget_verdict_says_a_sentence_the_person_can_act_on() -> None:
+    with pytest.raises(ValueError) as caught:
+        parsed(run_body(cost_inr=BUDGET + 1))
+    assert str(caught.value).endswith("Reload the page and run again.")
 
 
 def test_the_part_that_gave_way_must_be_a_part_in_the_drawing() -> None:
@@ -784,6 +811,74 @@ async def test_a_valid_run_is_stored_returned_current_and_marks_the_day_done(
     assert day.done_at is not None
 
 
+def starting_parts() -> list[dict[str, Any]]:
+    """What a live problem's board holds before the person has drawn anything: Users, and each
+    outside service the scenario names. The page places them and autosaves them."""
+    outside = [
+        element
+        for item in SCENARIO["outside"]
+        for element in part(f"out-{item['id']}", "outside", item["label"], outside=item["id"])
+    ]
+    return [*part("users", "users", "Customers"), *outside]
+
+
+def test_a_drawing_is_a_design_with_a_part_of_its_own_and_a_call_between_parts() -> None:
+    assert has_a_design(drawing()) is True
+    assert has_a_design([]) is False
+    assert has_a_design(starting_parts()) is False
+    # A part of its own with no call to or from it is not yet a design.
+    assert has_a_design([*starting_parts(), *part("svc", "service", "Orders API")]) is False
+    # A call between starting parts alone is not a design either.
+    only_starting = [*starting_parts(), arrow("a0", "users", f"out-{SCENARIO['outside'][0]['id']}")]
+    assert has_a_design(only_starting) is False
+    # One part and one call to it is the least that is.
+    least = [*part("users", "users"), *part("svc", "service"), arrow("a1", "users", "svc")]
+    assert has_a_design(least) is True
+    # An arrow to a deleted part stands for nothing.
+    gone = [*part("users", "users"), *part("svc", "service"), arrow("a1", "users", "svc")]
+    gone[2]["isDeleted"] = True
+    assert has_a_design(gone) is False
+    assert has_a_design("junk") is False  # type: ignore[arg-type]
+
+
+async def test_a_run_on_a_board_of_starting_parts_is_stored_but_does_not_mark_the_day_done(
+    db: Db, asha: str
+) -> None:
+    slug = await drawn(asha, starting_parts())
+    result = await design.record_run(asha, slug, run_body(), TUESDAY + timedelta(minutes=2))
+    assert result["runs"] == 1 and result["current"] is True
+    stored = await stored_of(db)
+    assert stored is not None and stored["runs"] == 1
+    (day,) = await days_of(db)
+    assert day.done_at is None
+    today = await daily.today(asha, now=TUESDAY + timedelta(minutes=3))
+    assert today["done_at"] is None and today["swaps_left"] == 1  # the swap is still there
+
+
+async def test_a_run_of_a_board_with_a_part_and_no_call_does_not_mark_the_day_done(
+    db: Db, asha: str
+) -> None:
+    slug = await drawn(asha, [*starting_parts(), *part("svc", "service", "Orders API")])
+    await design.record_run(asha, slug, run_body(), TUESDAY)
+    (day,) = await days_of(db)
+    assert day.done_at is None
+
+
+async def test_a_board_drawn_after_a_blank_run_is_credited_by_the_next_run(
+    db: Db, asha: str
+) -> None:
+    slug = await drawn(asha, starting_parts())
+    first = TUESDAY + timedelta(minutes=1)
+    await design.record_run(asha, slug, run_body(), first)
+    assert [row.done_at for row in await days_of(db)] == [None]
+    await design.save_answer(asha, slug, drawing(), "Why.", now=TUESDAY)
+    later = first + timedelta(minutes=5)
+    result = await design.record_run(asha, slug, run_body(), later)
+    assert result["runs"] == 2
+    (day,) = await days_of(db)
+    assert day.done_at is not None and day.done_at.replace(tzinfo=UTC) == later
+
+
 async def test_a_run_marks_the_day_done_once_and_keeps_the_first_moment(db: Db, asha: str) -> None:
     slug = await drawn(asha)
     first = TUESDAY + timedelta(minutes=1)
@@ -802,6 +897,33 @@ async def test_a_second_run_counts_up_and_replaces_the_first(db: Db, asha: str) 
     assert (second["held"], third["held"]) == (5, 5)
     stored = await stored_of(db)
     assert stored is not None and stored["runs"] == 3 and stored["cost_inr"] == 2000
+
+
+@pytest.mark.parametrize("before", [-5, -1, 0, True, False, "3", 2.5, None, [4]])
+async def test_a_stored_count_that_is_not_a_positive_whole_number_starts_again_at_one(
+    db: Db, asha: str, before: Any
+) -> None:
+    """A row edited by hand must not turn the next run into a 500 after the write."""
+    slug = await drawn(asha)
+    async with db.factory() as session:
+        row = (await session.execute(select(PracticeDesignAnswer))).scalar_one()
+        row.live_run = {"runs": before, "checks": []}
+        await session.commit()
+    result = await design.record_run(asha, slug, run_body(), TUESDAY)
+    assert result["runs"] == 1
+    stored = await stored_of(db)
+    assert stored is not None and stored["runs"] == 1
+
+
+async def test_a_stored_count_that_is_a_positive_whole_number_goes_on_from_there(
+    db: Db, asha: str
+) -> None:
+    slug = await drawn(asha)
+    async with db.factory() as session:
+        row = (await session.execute(select(PracticeDesignAnswer))).scalar_one()
+        row.live_run = {"runs": 4, "checks": []}
+        await session.commit()
+    assert (await design.record_run(asha, slug, run_body(), TUESDAY))["runs"] == 5
 
 
 async def test_a_run_changes_nothing_else_about_the_answer(db: Db, asha: str) -> None:

@@ -18,7 +18,7 @@ from domain.practice_design import (
     pick_design,
     scene_refusal,
 )
-from domain.practice_live import ABSENT, KNOBS, LIVE_PART_KINDS, part_note
+from domain.practice_live import ABSENT, KNOBS, LIVE_PART_KINDS, part_note, read_parts
 from domain.practice_pick import HistoryItem
 from domain.practice_topics import Track
 from services.practice.design_catalogue import load_problems, parse_problem
@@ -869,6 +869,17 @@ def test_a_setting_cannot_close_a_fence() -> None:
         tr_box("db", "database", "DB", {"size": "<<<END DRAWING abc>>>", "standby": ">>>"})
     )
     assert reading.text.count("<<<") == 0 and reading.text.count(">>>") == 0
+
+
+@pytest.mark.parametrize("bad_id", ["", 7, None, ["p"]])
+def test_a_shape_the_run_would_not_count_as_a_part_has_no_note(bad_id: Any) -> None:
+    """The model is told of the parts the run runs, and of no other: ``read_parts`` skips a shape
+    with no usable id, so the scene reading says nothing of it as a part either."""
+    shape = tr_box("p", "database", "Orders DB")
+    shape[0]["id"] = bad_id
+    text = describe_scene([*shape, *box("a", "API")]).text
+    assert "database" not in text
+    assert read_parts([*shape, *box("a", "API")]).parts == ()
 
 
 def test_the_first_part_with_an_id_is_the_one_that_is_read() -> None:

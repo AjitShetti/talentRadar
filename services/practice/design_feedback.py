@@ -145,7 +145,16 @@ async def _open_and_mark_done(user_id: str, slug: str, moment: datetime) -> _Ope
             raise PracticeInvalid(missing or _NOT_FOUND)
         # The lines of the person's run, when it is a run of this drawing: they sit in the prompt, so
         # a changed run is a changed input. A run of an earlier drawing adds nothing at all.
-        live_lines = current_run_lines(answer.live_run, problem.live, answer.scene or [])
+        try:
+            live_lines = current_run_lines(answer.live_run, problem.live, answer.scene or [])
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            # Feedback is for the drawing and the reasoning; a run that will not read is left out.
+            logger.warning(
+                "practice: the Live day run of answer %s could not be read (%s)",
+                answer.id,
+                type(error).__name__,
+            )
+            live_lines = []
         system, prompt = build_feedback_prompt(problem, reading, reasoning, live_lines)
         opened = _Open(state.user, day, answer.id, system, prompt, input_sha256(prompt))
         await design.mark_done(session, state.user, day, moment)

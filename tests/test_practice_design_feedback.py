@@ -386,8 +386,23 @@ def test_a_check_that_held_is_one_short_line_whatever_it_measured() -> None:
 
 
 def test_a_check_that_broke_with_no_worst_moment_just_says_it_broke() -> None:
-    line = line_for(lines_of(broke("kept", 0, at=None)), "top-up")
-    assert line == "Live day: No top-up is lost: broke."
+    line = line_for(lines_of(broke("ok", 0.3, at=None)), "burst")
+    assert line == "Live day: A paying partner's burst is accepted: broke."
+
+
+def test_a_stored_check_broken_only_by_refused_writes_says_so_not_zero_lost() -> None:
+    """The page says "None of N lost, but some were refused": the model is told the same."""
+    line = line_for(lines_of(broke("kept", 0, of=1340)), "top-up")
+    assert line == "Live day: No top-up is lost: broke, writes were refused at 12:54."
+    assert "0 of" not in line
+    assert "0 writes" not in line
+    # With no moment to name the sentence is the same without the time.
+    undated = line_for(lines_of(broke("kept", 0, at=None)), "top-up")
+    assert undated == "Live day: No top-up is lost: broke, writes were refused."
+    # Writes that were lost keep the count; zero lost only reads this way for the stored kind.
+    assert line_for(lines_of(broke("kept", 3, of=1340)), "top-up").endswith(
+        "broke, worst 3 of 1,340 writes lost at 12:54."
+    )
 
 
 def test_a_latency_or_delay_that_broke_because_nobody_was_answered_says_so() -> None:

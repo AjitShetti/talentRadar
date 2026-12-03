@@ -896,6 +896,18 @@ def parts_hash(elements: Sequence[object]) -> str:
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
+#: The kinds that a board starts with. A drawing of nothing else has not been designed yet.
+_STARTING_KINDS = ("users", "outside")
+
+
+def has_a_design(elements: Sequence[object]) -> bool:
+    """Whether a drawing is a design somebody made: a part that is neither Users nor an outside
+    service, and a call between parts. A blank board holds only the parts the page places for the
+    person (and autosaves), so a run of it says nothing about the day's work."""
+    drawing = read_parts(elements)
+    return len(drawing.calls) > 0 and any(p.kind not in _STARTING_KINDS for p in drawing.parts)
+
+
 # ================================================================================= a run
 
 #: Whole rupees a month: ten million is far past anything a drawing can cost (50 services, 10
@@ -924,6 +936,7 @@ _ENGINE = (
 _SCENARIO = "That run is of another version of this problem's day. Reload the page and run again."
 _CHECKS = "That run does not have this problem's checks. Reload the page and run again."
 _COST = f"The cost must be a whole number of rupees, 0 to {MAX_COST_INR:,}."
+_BUDGET = "The budget check does not agree with the cost. Reload the page and run again."
 _GIVE_WAY = "The first to give way could not be read."
 _GIVE_WAY_REASON = "The first to give way has a reason this server does not know."
 _GIVE_WAY_AT = (
@@ -1012,8 +1025,10 @@ def parse_run(
 
     The engine and scenario versions must be the ones the server serves, the check ids exactly the
     scenario's (the result comes back in the scenario's order), every number finite, whole where it
-    counts something and inside its range, and the part that gave way a part in ``elements``, the
-    stored drawing. Its label is read from there; a label in the request is never read.
+    counts something and inside its range, the budget check's verdict the cost against the budget
+    (it is arithmetic, so a post that says otherwise is wrong), and the part that gave way a part in
+    ``elements``, the stored drawing. Its label is read from there; a label in the request is never
+    read.
     """
     if not isinstance(body, Mapping):
         _refuse(_UNREADABLE)
@@ -1042,6 +1057,14 @@ def parse_run(
     cost = _count_up_to(body.get("cost_inr"), MAX_COST_INR)
     if cost is None:
         _refuse(_COST)
+    for spec, result in zip(scenario.get("checks", []), checks, strict=True):
+        budget = spec.get("inr") if spec.get("kind") == "budget" else None
+        if (
+            isinstance(budget, int)
+            and not isinstance(budget, bool)
+            and result["held"] != (cost <= budget)
+        ):
+            _refuse(_BUDGET)  # the verdict is the cost against the budget and nothing else
 
     give_way: dict[str, Any] | None = None
     raw = body.get("first_to_give_way")
@@ -1228,9 +1251,12 @@ def part_note(element: Mapping[str, Any]) -> str | None:
     own can reach the note: it is built from the kind (one of ours), numbers and a size. A count or
     a size is always said; a switch only when it is on, except one that is normally on (``durable``),
     which is said either way; autoscale only when there is a limit. A kind with nothing to set is
-    named alone (``users``).
+    named alone (``users``). An element with no usable id is no part, as for ``read_parts``: the run
+    would not count it, so the model is not told it is one.
     """
     if not isinstance(element, Mapping) or element.get("type") not in _SHAPES:
+        return None
+    if _id_of(element.get("id")) is None:
         return None
     data = element.get("customData")
     tr = data.get("tr") if isinstance(data, Mapping) else None
@@ -1304,6 +1330,8 @@ def _worst_text(kind: str, value: float, of: int | None) -> str | None:
             return None
         what = "of requests failed" if kind == "errors" else "of reads stale"
         return f"worst {_percent(share)} {what}"
+    if kind == "stored" and value == 0:
+        return "writes were refused"  # none lost: the check broke on the writes it turned away
     if kind in ("stored", "duplicates"):
         count = _in_number(value)
         total = f" of {_in_number(of)}" if of is not None and of >= value else ""
@@ -1320,10 +1348,11 @@ def _check_line(label: str, kind: str, held: bool, outcome: Mapping[Any, Any]) -
     at = _second(outcome.get("worst_at"))
     value = _from_zero(outcome.get("worst_value"))
     worst: str | None = None
-    if at is not None and value is not None:
+    if value is not None and (at is not None or (kind == "stored" and value == 0)):
         total = _count_up_to(outcome.get("of"), MAX_NUMBER)
         said = _worst_text(kind, value, total)
-        worst = None if said is None else f"{said} at {_clock_text(at)}"
+        if said is not None:
+            worst = said if at is None else f"{said} at {_clock_text(at)}"
     return f"Live day: {label}: broke{'' if worst is None else f', {worst}'}."
 
 
@@ -1427,14 +1456,13 @@ def current_run_lines(
     stored: object, scenario: Mapping[str, Any] | None, elements: Sequence[object]
 ) -> list[str]:
     """The lines of the run stored on an answer when it is the current run of ``elements``, the
-    saved drawing, and else none. A row that cannot be read as a run adds nothing."""
+    saved drawing, and else none. A row that does not read back as a run (``live_run_view`` says
+    ``None``) adds nothing. Nothing is caught here: a failure past that is a bug, and the caller
+    decides what to say about it."""
     if scenario is None:
         return []
-    try:
-        view = live_run_view(stored, scenario, elements)
-        if view is None:
-            return []
-        labels = {part.id: part.label for part in read_parts(elements, scenario).parts}
-        return run_lines(view, scenario, labels)
-    except (KeyError, TypeError, ValueError, AttributeError):
+    view = live_run_view(stored, scenario, elements)
+    if view is None:
         return []
+    labels = {part.id: part.label for part in read_parts(elements, scenario).parts}
+    return run_lines(view, scenario, labels)
