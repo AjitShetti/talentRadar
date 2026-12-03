@@ -164,3 +164,73 @@ export function heavyScenario(): LiveScenario {
     ],
   })
 }
+
+// ---------------------------------------------------------------------------------- a drawing
+
+type Box = { x: number; y: number }
+
+/** Where each part of a design sits on a board: a column for each step away from Users, a row for each part in it. */
+function layout(design: Pick<DesignGraph, 'parts' | 'calls'>): Record<string, Box> {
+  const depth: Record<string, number> = {}
+  const users = design.parts.filter(p => p.kind === 'users').map(p => p.id)
+  users.forEach(id => { depth[id] = 0 })
+  const queue = users.slice()
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const [from, to] of design.calls) {
+      if (from === queue[i] && depth[to] === undefined) {
+        depth[to] = depth[from] + 1
+        queue.push(to)
+      }
+    }
+  }
+  const rows: Record<number, number> = {}
+  const out: Record<string, Box> = {}
+  for (const part of design.parts) {
+    const column = depth[part.id] ?? 1 + Math.max(0, ...Object.values(depth))
+    const row = rows[column] ?? 0
+    rows[column] = row + 1
+    out[part.id] = { x: 40 + column * 230, y: 40 + row * 110 }
+  }
+  return out
+}
+
+/**
+ * The Excalidraw elements a saved drawing of `design` holds, as the page would have saved them: each
+ * part a rectangle that carries `customData.tr` with the name bound to it as text, each call an arrow
+ * bound at both ends. For the specs that load an answer into the real board.
+ */
+export function drawingOf(design: Pick<DesignGraph, 'parts' | 'calls'>): unknown[] {
+  const at = layout(design)
+  const common = {
+    angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2,
+    strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, seed: 1, version: 1,
+    versionNonce: 1, isDeleted: false, updated: 1, link: null, locked: false,
+  }
+  const elements: unknown[] = []
+  design.parts.forEach(part => {
+    const box = at[part.id]
+    const tr: Record<string, unknown> = { v: 1, kind: part.kind, knobs: part.knobs }
+    if ('outside' in part && part.outside !== undefined) tr.outside = part.outside
+    elements.push({
+      ...common, id: part.id, type: 'rectangle', x: box.x, y: box.y, width: 160, height: 64, roundness: { type: 3 },
+      boundElements: [{ id: `${part.id}-text`, type: 'text' }], customData: { tr },
+    })
+    elements.push({
+      ...common, id: `${part.id}-text`, type: 'text', x: box.x + 16, y: box.y + 20, width: 128, height: 24, boundElements: null,
+      containerId: part.id, text: part.label, originalText: part.label, fontSize: 16, fontFamily: 5, textAlign: 'center',
+      verticalAlign: 'middle', autoResize: true, lineHeight: 1.25, roundness: null,
+    })
+  })
+  design.calls.forEach(([from, to], i) => {
+    const a = at[from]
+    const b = at[to]
+    const x = a.x + 160
+    const y = a.y + 32
+    elements.push({
+      ...common, id: `arrow-${i}`, type: 'arrow', x, y, width: b.x - x, height: b.y + 32 - y, roundness: { type: 2 }, boundElements: null,
+      points: [[0, 0], [b.x - x, b.y + 32 - y]], lastCommittedPoint: null, startArrowhead: null, endArrowhead: 'arrow',
+      startBinding: { elementId: from, focus: 0, gap: 1 }, endBinding: { elementId: to, focus: 0, gap: 1 },
+    })
+  })
+  return elements
+}

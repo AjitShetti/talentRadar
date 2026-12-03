@@ -215,6 +215,14 @@ test.describe('Practice', () => {
     await openPractice(page)
     await expect(page.getByRole('link', { name: 'Draw and solve →' })).toHaveAttribute('href', `/practice/design/${SLUG}`)
     await expect(page.locator('#today')).toContainText('about 30 min')
+    await expect(page.locator('#today')).not.toContainText('Runs live')
+  })
+
+  test('a design day that runs live says so in its meta', async ({ page, account: _account, errors: _errors }) => {
+    await servePractice(page, { today: { ...DESIGN_DAY, design: { ...DESIGN_DAY.design!, live: true } } })
+    await openPractice(page)
+    await expect(page.locator('#today .pr-code')).toContainText('about 30 min')
+    await expect(page.locator('#today .pr-code')).toContainText('Runs live')
   })
 
   test('a swap asks first when a drawing would be left behind', async ({ page, account: _account, errors: _errors }) => {
